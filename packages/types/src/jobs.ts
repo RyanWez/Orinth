@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SyncScopeSchema, SyncTriggerSourceSchema } from "./domain";
 
 export const FulfillOrderJobSchema = z.object({
   orderId: z.string().min(1),
@@ -18,6 +19,9 @@ export type SendNotificationJob = z.infer<typeof SendNotificationJobSchema>;
 
 export const SyncSupplierCatalogJobSchema = z.object({
   supplierCode: z.string().min(1),
-  triggeredBy: z.enum(["SCHEDULE", "ADMIN"]),
+  scope: SyncScopeSchema.default("PUBLISHED_OFFERS"),
+  externalCategoryId: z.string().min(1).optional(),
+  triggeredBy: SyncTriggerSourceSchema,
+  autoPublishNew: z.boolean().default(false),
 });
 export type SyncSupplierCatalogJob = z.infer<typeof SyncSupplierCatalogJobSchema>;

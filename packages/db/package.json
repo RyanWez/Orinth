@@ -17,6 +17,7 @@
     "clean": "rm -rf .turbo dist"
   },
   "dependencies": {
+    "@orinth/types": "workspace:*",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1"

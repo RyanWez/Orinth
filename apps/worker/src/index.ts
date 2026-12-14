@@ -1,18 +1,34 @@
 import "dotenv/config";
 import { parseWorkerEnv } from "@orinth/config";
-import { MockSupplierAdapter, SupplierRegistry } from "@orinth/suppliers";
+import { CatalogSyncService, DrizzleCatalogRepository } from "@orinth/core";
+import { createDb } from "@orinth/db";
+import { createSupplierRegistry } from "@orinth/suppliers";
 import { createRedisConnection } from "./connection";
 import { startWorkers } from "./workers/index";
 
 async function main() {
   const env = parseWorkerEnv(process.env);
   const connection = createRedisConnection(env.REDIS_URL);
+  const { db, pool } = createDb(env.DATABASE_URL);
 
-  const suppliers = new SupplierRegistry().register(new MockSupplierAdapter());
+  const suppliers = createSupplierRegistry({
+    resellCodesApiKey: env.RESELLCODES_API_KEY,
+    resellCodesBaseUrl: env.RESELLCODES_API_BASE_URL,
+    resellCodesTimeoutMs: env.RESELLCODES_TIMEOUT_MS,
+  });
+
+  const catalogRepo = new DrizzleCatalogRepository(db);
+  const catalogSyncService = new CatalogSyncService({
+    repo: catalogRepo,
+    suppliers,
+    defaultMarginBps: env.DEFAULT_MARGIN_BPS,
+  });
+
   const workers = startWorkers({
     connection,
     concurrency: env.WORKER_CONCURRENCY,
     suppliers,
+    catalogSyncService,
   });
 
   console.log(
@@ -23,6 +39,7 @@ async function main() {
     console.log(`Received ${signal}, closing BullMQ workers...`);
     await Promise.all(workers.map((worker) => worker.close()));
     await connection.quit();
+    await pool.end();
     process.exit(0);
   };
 

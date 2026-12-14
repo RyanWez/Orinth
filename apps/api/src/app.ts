@@ -12,10 +12,13 @@ import {
   SupplierIntegrationError,
   UnauthorizedError,
   ValidationError,
+  type CatalogService,
+  type CatalogSyncService,
 } from "@orinth/core";
 import type { Database } from "@orinth/db";
 import type { ApiErrorResponse, ApiSuccessResponse } from "@orinth/types";
-import { v1Router } from "./routes/v1";
+import { createBetterAuthSessionResolver, type SessionResolver } from "./middleware/auth";
+import { createV1Router } from "./routes/v1";
 import { createWebhooksRouter } from "./routes/webhooks";
 
 export interface CreateAppOptions {
@@ -23,6 +26,9 @@ export interface CreateAppOptions {
   auth: Auth;
   corsOrigins: string[];
   telegramWebhookSecret?: string;
+  catalogService: CatalogService;
+  catalogSyncService: CatalogSyncService;
+  sessionResolver?: SessionResolver;
 }
 
 function mapDomainErrorStatus(error: DomainError): ContentfulStatusCode {
@@ -58,7 +64,17 @@ export function createApp(options: CreateAppOptions) {
 
   app.all("/api/auth/*", (c) => options.auth.handler(c.req.raw));
 
-  app.route("/api/v1", v1Router);
+  const sessionResolver = options.sessionResolver ?? createBetterAuthSessionResolver(options.auth);
+
+  app.route(
+    "/api/v1",
+    createV1Router({
+      catalogService: options.catalogService,
+      catalogSyncService: options.catalogSyncService,
+      sessionResolver,
+    }),
+  );
+
   app.route(
     "/webhooks",
     createWebhooksRouter({ telegramWebhookSecret: options.telegramWebhookSecret }),

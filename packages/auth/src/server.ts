@@ -18,6 +18,16 @@ export function createAuth(options: CreateAuthOptions) {
     emailAndPassword: {
       enabled: true,
     },
+    user: {
+      additionalFields: {
+        role: {
+          type: "string",
+          required: false,
+          defaultValue: "CUSTOMER",
+          input: false,
+        },
+      },
+    },
     secret: options.secret,
     baseURL: options.baseURL,
     trustedOrigins: options.trustedOrigins,

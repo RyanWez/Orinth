@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import type Redis from "ioredis";
 import { QUEUE_NAMES } from "@orinth/config";
+import type { CatalogSyncService } from "@orinth/core";
 import type { SupplierRegistry } from "@orinth/suppliers";
 import {
   FulfillOrderJobSchema,
@@ -12,6 +13,7 @@ export interface StartWorkersOptions {
   connection: Redis;
   concurrency: number;
   suppliers: SupplierRegistry;
+  catalogSyncService: CatalogSyncService;
 }
 
 export function startWorkers(options: StartWorkersOptions): Worker[] {
@@ -48,9 +50,15 @@ export function startWorkers(options: StartWorkersOptions): Worker[] {
     QUEUE_NAMES.SUPPLIER_SYNC,
     async (job) => {
       const payload = SyncSupplierCatalogJobSchema.parse(job.data);
-      const adapter = options.suppliers.get(payload.supplierCode);
+      const run = await options.catalogSyncService.syncCatalog({
+        supplierCode: payload.supplierCode,
+        scope: payload.scope,
+        externalCategoryId: payload.externalCategoryId,
+        triggeredBy: payload.triggeredBy,
+        autoPublishNew: payload.autoPublishNew,
+      });
       console.log(
-        `[worker:${QUEUE_NAMES.SUPPLIER_SYNC}] Job ${job.id ?? "unknown"} validated for supplier ${adapter.code}`,
+        `[worker:${QUEUE_NAMES.SUPPLIER_SYNC}] Job ${job.id ?? "unknown"} synced ${run.supplierCode} (${run.scope}): products=${run.productsUpserted}, offers=${run.offersUpserted}, deactivated=${run.offersDeactivated}`,
       );
     },
     {

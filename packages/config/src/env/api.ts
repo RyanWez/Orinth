@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseEnv } from "./parse";
+import { supplierEnvSchema } from "./supplier";
 
 export const apiEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -22,6 +23,7 @@ export const apiEnvSchema = z.object({
       message: "At least one CORS origin must be provided",
     }),
   TELEGRAM_WEBHOOK_SECRET: z.string().min(1).optional(),
+  ...supplierEnvSchema.shape,
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

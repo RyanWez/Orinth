@@ -2,7 +2,9 @@ import "dotenv/config";
 import { serve } from "@hono/node-server";
 import { createAuth } from "@orinth/auth/server";
 import { parseApiEnv } from "@orinth/config";
+import { CatalogService, CatalogSyncService, DrizzleCatalogRepository } from "@orinth/core";
 import { createDb } from "@orinth/db";
+import { createSupplierRegistry } from "@orinth/suppliers";
 import { createApp } from "./app";
 
 async function main() {
@@ -16,11 +18,32 @@ async function main() {
     trustedOrigins: env.CORS_ORIGINS,
   });
 
+  const suppliers = createSupplierRegistry({
+    resellCodesApiKey: env.RESELLCODES_API_KEY,
+    resellCodesBaseUrl: env.RESELLCODES_API_BASE_URL,
+    resellCodesTimeoutMs: env.RESELLCODES_TIMEOUT_MS,
+  });
+
+  const catalogRepo = new DrizzleCatalogRepository(db);
+  const catalogSyncService = new CatalogSyncService({
+    repo: catalogRepo,
+    suppliers,
+    defaultMarginBps: env.DEFAULT_MARGIN_BPS,
+  });
+  const catalogService = new CatalogService({
+    repo: catalogRepo,
+    suppliers,
+    defaultCurrency: env.DEFAULT_SELLING_CURRENCY,
+    defaultMarginBps: env.DEFAULT_MARGIN_BPS,
+  });
+
   const app = createApp({
     db,
     auth,
     corsOrigins: env.CORS_ORIGINS,
     telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
+    catalogService,
+    catalogSyncService,
   });
 
   const server = serve(

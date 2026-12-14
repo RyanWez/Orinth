@@ -1,3 +1,3 @@
 export { createDb, type Database } from "./client";
 export * as schema from "./schema";
-export { and, asc, desc, eq, or, sql } from "drizzle-orm";
+export { and, asc, count, desc, eq, ilike, inArray, notInArray, or, sql } from "drizzle-orm";

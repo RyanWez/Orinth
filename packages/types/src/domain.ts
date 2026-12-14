@@ -22,3 +22,47 @@ export type SalesChannel = z.infer<typeof SalesChannelSchema>;
 
 export const UserRoleSchema = z.enum(["CUSTOMER", "RESELLER", "STAFF", "ADMIN"]);
 export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const DeliveryModeSchema = z.enum(["INSTANT", "MANUAL"]);
+export type DeliveryMode = z.infer<typeof DeliveryModeSchema>;
+
+export const ProductInputFieldTypeSchema = z.enum(["text", "number", "select", "email"]);
+export type ProductInputFieldType = z.infer<typeof ProductInputFieldTypeSchema>;
+
+export const ProductInputFieldOptionSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+});
+
+export const ProductInputFieldSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  type: ProductInputFieldTypeSchema.default("text"),
+  required: z.boolean().default(true),
+  placeholder: z.string().optional(),
+  options: z.array(ProductInputFieldOptionSchema).optional(),
+});
+export type ProductInputField = z.infer<typeof ProductInputFieldSchema>;
+
+export const SupplierFailCodeSchema = z.enum([
+  "out_of_stock",
+  "stock_short",
+  "price_changed",
+  "offer_gone",
+  "account_problem",
+  "region_restricted",
+  "limit_exceeded",
+  "timed_out",
+  "cancelled",
+  "declined",
+]);
+export type SupplierFailCode = z.infer<typeof SupplierFailCodeSchema>;
+
+export const SyncScopeSchema = z.enum(["BRANDS", "CATEGORY_OFFERS", "PUBLISHED_OFFERS"]);
+export type SyncScope = z.infer<typeof SyncScopeSchema>;
+
+export const SyncRunStatusSchema = z.enum(["RUNNING", "COMPLETED", "FAILED"]);
+export type SyncRunStatus = z.infer<typeof SyncRunStatusSchema>;
+
+export const SyncTriggerSourceSchema = z.enum(["SCHEDULE", "ADMIN", "CLI"]);
+export type SyncTriggerSource = z.infer<typeof SyncTriggerSourceSchema>;

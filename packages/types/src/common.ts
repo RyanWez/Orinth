@@ -3,6 +3,20 @@ import { z } from "zod";
 export const CurrencyCodeSchema = z.enum(["MMK", "USD", "THB", "SGD"]);
 export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
 
+export const CURRENCY_MINOR_DECIMALS: Record<CurrencyCode, number> = {
+  MMK: 0,
+  USD: 2,
+  THB: 2,
+  SGD: 2,
+};
+
+export const DEFAULT_CURRENCY_ROUNDING_STEPS: Record<CurrencyCode, number> = {
+  MMK: 50,
+  USD: 1,
+  THB: 1,
+  SGD: 1,
+};
+
 export const MoneySchema = z.object({
   amountMinor: z.number().int().nonnegative(),
   currency: CurrencyCodeSchema,
