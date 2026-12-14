@@ -1,0 +1,29 @@
+{
+  "name": "@orinth/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf .turbo dist"
+  },
+  "dependencies": {
+    "@orinth/db": "workspace:*",
+    "@orinth/suppliers": "workspace:*",
+    "@orinth/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@orinth/eslint-config": "workspace:*",
+    "@orinth/tsconfig": "workspace:*",
+    "@types/node": "^22.20.8",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

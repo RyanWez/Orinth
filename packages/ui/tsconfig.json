@@ -1,0 +1,10 @@
+{
+  "extends": "@orinth/tsconfig/react-library.json",
+  "compilerOptions": {
+    "paths": {
+      "@orinth/ui/*": ["./src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["node_modules", "dist"]
+}

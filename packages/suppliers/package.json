@@ -1,0 +1,23 @@
+{
+  "name": "@orinth/suppliers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf .turbo dist"
+  },
+  "dependencies": {
+    "@orinth/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@orinth/eslint-config": "workspace:*",
+    "@orinth/tsconfig": "workspace:*",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  }
+}

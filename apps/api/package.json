@@ -1,0 +1,35 @@
+{
+  "name": "@orinth/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf .turbo dist"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.12",
+    "@hono/zod-validator": "^0.9.1",
+    "@orinth/auth": "workspace:*",
+    "@orinth/config": "workspace:*",
+    "@orinth/core": "workspace:*",
+    "@orinth/db": "workspace:*",
+    "@orinth/types": "workspace:*",
+    "dotenv": "^18.0.10",
+    "hono": "^5.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@orinth/eslint-config": "workspace:*",
+    "@orinth/tsconfig": "workspace:*",
+    "@types/node": "^22.20.8",
+    "eslint": "^9.39.5",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

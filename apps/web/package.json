@@ -1,0 +1,35 @@
+{
+  "name": "@orinth/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf .next .turbo"
+  },
+  "dependencies": {
+    "@orinth/auth": "workspace:*",
+    "@orinth/config": "workspace:*",
+    "@orinth/types": "workspace:*",
+    "@orinth/ui": "workspace:*",
+    "@tanstack/react-query": "^5.108.7",
+    "lucide-react": "^1.91.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@orinth/eslint-config": "workspace:*",
+    "@orinth/tailwind-config": "workspace:*",
+    "@orinth/tsconfig": "workspace:*",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3"
+  }
+}

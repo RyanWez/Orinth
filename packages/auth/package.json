@@ -1,0 +1,37 @@
+{
+  "name": "@orinth/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf .turbo dist"
+  },
+  "dependencies": {
+    "@orinth/db": "workspace:*",
+    "better-auth": "^1.7.30"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@orinth/eslint-config": "workspace:*",
+    "@orinth/tsconfig": "workspace:*",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "eslint": "^9.39.5",
+    "react": "^19.3.1",
+    "typescript": "^5.9.3"
+  }
+}

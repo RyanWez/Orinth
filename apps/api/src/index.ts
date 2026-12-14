@@ -1,0 +1,53 @@
+import "dotenv/config";
+import { serve } from "@hono/node-server";
+import { createAuth } from "@orinth/auth/server";
+import { parseApiEnv } from "@orinth/config";
+import { createDb } from "@orinth/db";
+import { createApp } from "./app";
+
+async function main() {
+  const env = parseApiEnv(process.env);
+  const { db, pool } = createDb(env.DATABASE_URL);
+
+  const auth = createAuth({
+    db,
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.BETTER_AUTH_URL,
+    trustedOrigins: env.CORS_ORIGINS,
+  });
+
+  const app = createApp({
+    db,
+    auth,
+    corsOrigins: env.CORS_ORIGINS,
+    telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
+  });
+
+  const server = serve(
+    {
+      fetch: app.fetch,
+      hostname: env.API_HOST,
+      port: env.API_PORT,
+    },
+    (info) => {
+      console.log(`Orinth API listening on http://${env.API_HOST}:${info.port}`);
+    },
+  );
+
+  const shutdown = async (signal: string) => {
+    console.log(`Received ${signal}, shutting down API server...`);
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+    await pool.end();
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+main().catch((error) => {
+  console.error("Failed to start API server:", error);
+  process.exit(1);
+});

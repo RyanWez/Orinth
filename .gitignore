@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build & Cache
+.turbo/
+.next/
+dist/
+out/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+!**/.env.example
+
+# Misc
+.DS_Store
+*.log
+coverage/

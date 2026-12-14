@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@orinth/ui/components",
+    "utils": "@orinth/ui/lib/utils",
+    "hooks": "@orinth/ui/hooks",
+    "lib": "@orinth/ui/lib",
+    "ui": "@orinth/ui/components"
+  }
+}

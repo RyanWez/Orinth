@@ -1,0 +1,23 @@
+import { z } from "zod";
+
+export const FulfillOrderJobSchema = z.object({
+  orderId: z.string().min(1),
+  supplierCode: z.string().min(1),
+  idempotencyKey: z.string().min(1),
+  attempt: z.number().int().nonnegative().default(0),
+});
+export type FulfillOrderJob = z.infer<typeof FulfillOrderJobSchema>;
+
+export const SendNotificationJobSchema = z.object({
+  recipientUserId: z.string().min(1),
+  channel: z.enum(["TELEGRAM", "EMAIL"]),
+  template: z.string().min(1),
+  payload: z.record(z.string(), z.unknown()),
+});
+export type SendNotificationJob = z.infer<typeof SendNotificationJobSchema>;
+
+export const SyncSupplierCatalogJobSchema = z.object({
+  supplierCode: z.string().min(1),
+  triggeredBy: z.enum(["SCHEDULE", "ADMIN"]),
+});
+export type SyncSupplierCatalogJob = z.infer<typeof SyncSupplierCatalogJobSchema>;

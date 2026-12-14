@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: orinth-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orinth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orinth_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-orinth}
+    volumes:
+      - orinth_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orinth} -d ${POSTGRES_DB:-orinth}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - orinth-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: orinth-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - orinth_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - orinth-network
+
+volumes:
+  orinth_postgres_data:
+  orinth_redis_data:
+
+networks:
+  orinth-network:
+    driver: bridge
