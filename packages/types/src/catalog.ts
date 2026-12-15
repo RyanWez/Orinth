@@ -230,3 +230,11 @@ export const SupplierSyncRunDtoSchema = z.object({
   finishedAt: z.string().nullable(),
 });
 export type SupplierSyncRunDto = z.infer<typeof SupplierSyncRunDtoSchema>;
+
+export const MediaUploadResponseDtoSchema = z.object({
+  key: z.string(),
+  url: z.string(),
+  contentType: z.string(),
+  size: z.number().int().nonnegative(),
+});
+export type MediaUploadResponseDto = z.infer<typeof MediaUploadResponseDtoSchema>;

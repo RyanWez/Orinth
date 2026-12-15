@@ -5,3 +5,8 @@ export * from "./services/platform.service";
 export * from "./services/pricing.service";
 export * from "./services/catalog-sync.service";
 export * from "./services/catalog.service";
+export * from "./storage/types";
+export * from "./storage/local-disk.storage";
+export * from "./storage/s3.storage";
+export * from "./storage/media.service";
+export * from "./storage/factory";

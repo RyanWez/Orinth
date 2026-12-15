@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "seed:admin": "tsx src/scripts/seed-admin.ts",
     "clean": "rm -rf .turbo dist"
   },
   "dependencies": {

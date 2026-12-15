@@ -7,11 +7,13 @@ import {
 import type { SupplierSyncRunDto, SyncScope, SyncTriggerSource } from "@orinth/types";
 import { DomainError, NotFoundError, SupplierIntegrationError, ValidationError } from "../errors";
 import type { CatalogRepository, SupplierSyncRunRecord } from "../repositories/catalog.repository";
-import { buildProductSlug } from "../utils/slug";
+import type { MediaService } from "../storage/media.service";
+import { buildProductSlug, slugify } from "../utils/slug";
 
 export interface CatalogSyncServiceDeps {
   repo: CatalogRepository;
   suppliers: SupplierRegistry;
+  mediaService?: MediaService;
   defaultMarginBps?: number;
   delayBetweenCategoryCallsMs?: number;
   minDailyQuotaReserve?: number;
@@ -62,6 +64,57 @@ export class CatalogSyncService {
     this.sleepFn = deps.sleepFn ?? defaultSleep;
   }
 
+  private async resolveMirroredImageUrl(params: {
+    remoteUrl: string | null | undefined;
+    existingImageUrl: string | null | undefined;
+    supplierCode: string;
+    externalCategoryId: string;
+    mirrorCache: Map<string, Promise<string | null>>;
+  }): Promise<string | null> {
+    const mediaService = this.deps.mediaService;
+    if (!mediaService) {
+      return params.remoteUrl ?? params.existingImageUrl ?? null;
+    }
+
+    const ownFallback =
+      params.existingImageUrl && mediaService.isOwnPublicUrl(params.existingImageUrl)
+        ? params.existingImageUrl
+        : null;
+
+    if (!params.remoteUrl) {
+      return ownFallback;
+    }
+
+    if (mediaService.isOwnPublicUrl(params.remoteUrl)) {
+      return params.remoteUrl;
+    }
+
+    let mirrorPromise = params.mirrorCache.get(params.remoteUrl);
+    if (!mirrorPromise) {
+      const hintParts = [slugify(params.supplierCode), slugify(params.externalCategoryId)].filter(
+        Boolean,
+      );
+      mirrorPromise = mediaService
+        .mirrorRemoteImage({
+          remoteUrl: params.remoteUrl,
+          folder: "games",
+          filenameHint: hintParts.join("-") || undefined,
+        })
+        .then((result) => result.url)
+        .catch((error: unknown) => {
+          console.warn(
+            `[CatalogSyncService] Failed to mirror cover image for ${params.supplierCode}:${params.externalCategoryId}:`,
+            error instanceof Error ? error.message : error,
+          );
+          return null;
+        });
+      params.mirrorCache.set(params.remoteUrl, mirrorPromise);
+    }
+
+    const mirroredUrl = await mirrorPromise;
+    return mirroredUrl ?? ownFallback;
+  }
+
   async syncCatalog(input: SyncCatalogInput): Promise<SupplierSyncRunDto> {
     let adapter: SupplierAdapter;
     try {
@@ -93,6 +146,7 @@ export class CatalogSyncService {
     let productsUpserted = 0;
     let offersUpserted = 0;
     let offersDeactivated = 0;
+    const mirrorCache = new Map<string, Promise<string | null>>();
 
     try {
       const now = new Date();
@@ -103,6 +157,20 @@ export class CatalogSyncService {
 
         for (const cat of categories) {
           activeIds.push(cat.externalCategoryId);
+          const existing = this.deps.mediaService
+            ? await this.deps.repo.getProductByExternalCategory(
+                adapter.code,
+                cat.externalCategoryId,
+              )
+            : null;
+          const resolvedImageUrl = await this.resolveMirroredImageUrl({
+            remoteUrl: cat.imageUrl,
+            existingImageUrl: existing?.imageUrl ?? null,
+            supplierCode: adapter.code,
+            externalCategoryId: cat.externalCategoryId,
+            mirrorCache,
+          });
+
           await this.deps.repo.upsertSyncedProduct({
             slug: buildProductSlug(cat.name, cat.region, cat.externalCategoryId),
             productType: cat.productType,
@@ -111,7 +179,7 @@ export class CatalogSyncService {
             region: cat.region,
             deliveryMode: cat.deliveryMode,
             note: cat.note,
-            imageUrl: cat.imageUrl,
+            imageUrl: resolvedImageUrl,
             primarySupplierCode: adapter.code,
             externalCategoryId: cat.externalCategoryId,
             isPublishedIfNew: input.autoPublishNew ?? false,
@@ -129,6 +197,7 @@ export class CatalogSyncService {
           input.externalCategoryId!,
           input.autoPublishNew ?? false,
           now,
+          mirrorCache,
         );
         productsUpserted += 1;
         offersUpserted += result.offersUpserted;
@@ -162,6 +231,7 @@ export class CatalogSyncService {
             product.externalCategoryId,
             false,
             new Date(),
+            mirrorCache,
           );
           productsUpserted += 1;
           offersUpserted += result.offersUpserted;
@@ -218,6 +288,7 @@ export class CatalogSyncService {
     externalCategoryId: string,
     autoPublishNew: boolean,
     syncedAt: Date,
+    mirrorCache: Map<string, Promise<string | null>>,
   ) {
     const existing = await this.deps.repo.getProductByExternalCategory(
       adapter.code,
@@ -227,6 +298,14 @@ export class CatalogSyncService {
       externalCategoryId,
       existing?.productType ?? "GAME_TOPUP",
     );
+
+    const resolvedImageUrl = await this.resolveMirroredImageUrl({
+      remoteUrl: details.imageUrl,
+      existingImageUrl: existing?.imageUrl ?? null,
+      supplierCode: adapter.code,
+      externalCategoryId,
+      mirrorCache,
+    });
 
     const product = await this.deps.repo.upsertSyncedProduct({
       slug:
@@ -238,7 +317,7 @@ export class CatalogSyncService {
       region: existing?.region ?? "GLOBAL",
       deliveryMode: existing?.deliveryMode ?? "INSTANT",
       note: details.note,
-      imageUrl: details.imageUrl ?? existing?.imageUrl ?? null,
+      imageUrl: resolvedImageUrl,
       inputFields: details.inputFields,
       primarySupplierCode: adapter.code,
       externalCategoryId,

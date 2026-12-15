@@ -18,6 +18,10 @@ export const adminEnvSchema = z.object({
     (val) => emptyToUndefined(typeof val === "string" ? val : undefined),
     z.url().default("http://localhost:4000"),
   ),
+  NEXT_PUBLIC_MEDIA_BASE_URL: z.preprocess(
+    (val) => emptyToUndefined(typeof val === "string" ? val : undefined),
+    z.url().optional(),
+  ),
 });
 
 export type AdminEnv = z.infer<typeof adminEnvSchema>;

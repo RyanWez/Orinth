@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Auth } from "@orinth/auth";
 import {
+  assertSafeMediaKey,
   CatalogService,
   CatalogSyncService,
+  isSafeMediaKey,
+  MediaService,
   type CatalogOfferRecord,
   type CatalogProductRecord,
   type CatalogProductWithOffers,
@@ -10,7 +13,11 @@ import {
   type CreateSyncRunInput,
   type ExchangeRateRecord,
   type FinishSyncRunInput,
+  type MediaStorageProvider,
   type PaginatedCatalogResult,
+  type PutObjectInput,
+  type PutObjectResult,
+  type StoredObject,
   type SupplierRecord,
   type SupplierSyncRunRecord,
   type UpsertExchangeRateInput,
@@ -30,6 +37,50 @@ import type {
 } from "@orinth/types";
 import { createApp } from "../app";
 import type { AuthSessionUser, SessionResolver } from "../middleware/auth";
+
+export class InMemoryMediaStorage implements MediaStorageProvider {
+  public readonly driver = "local" as const;
+  public readonly objects = new Map<string, StoredObject>();
+  private readonly publicBaseUrl: string;
+
+  constructor(publicBaseUrl = "http://localhost:4000/media") {
+    this.publicBaseUrl = publicBaseUrl.replace(/\/+$/, "");
+  }
+
+  async putObject(input: PutObjectInput): Promise<PutObjectResult> {
+    const safeKey = assertSafeMediaKey(input.key);
+    const bytes = new Uint8Array(input.bytes);
+    this.objects.set(safeKey, {
+      key: safeKey,
+      bytes,
+      contentType: input.contentType,
+      size: bytes.byteLength,
+    });
+    return {
+      key: safeKey,
+      url: this.getPublicUrl(safeKey),
+      contentType: input.contentType,
+      size: bytes.byteLength,
+    };
+  }
+
+  async getObject(key: string): Promise<StoredObject | null> {
+    if (!isSafeMediaKey(key)) {
+      return null;
+    }
+    return this.objects.get(key) ?? null;
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const safeKey = assertSafeMediaKey(key);
+    this.objects.delete(safeKey);
+  }
+
+  getPublicUrl(key: string): string {
+    const safeKey = assertSafeMediaKey(key);
+    return `${this.publicBaseUrl}/${safeKey}`;
+  }
+}
 
 export class InMemoryCatalogRepo implements CatalogRepository {
   public readonly suppliers = new Map<string, SupplierRecord>();
@@ -410,9 +461,15 @@ export class InMemoryCatalogRepo implements CatalogRepository {
 export function createTestApp(options: { sessionUser?: AuthSessionUser | null } = {}) {
   const repo = new InMemoryCatalogRepo();
   const suppliers = new SupplierRegistry().register(new MockSupplierAdapter());
+  const mediaStorage = new InMemoryMediaStorage("http://localhost:4000/media");
+  const mediaService = new MediaService({
+    storage: mediaStorage,
+    publicBaseUrl: "http://localhost:4000/media",
+  });
   const catalogSyncService = new CatalogSyncService({
     repo,
     suppliers,
+    mediaService,
     defaultMarginBps: 500,
   });
   const catalogService = new CatalogService({
@@ -448,8 +505,9 @@ export function createTestApp(options: { sessionUser?: AuthSessionUser | null } 
     corsOrigins: ["http://localhost:3000"],
     catalogService,
     catalogSyncService,
+    mediaService,
     sessionResolver,
   });
 
-  return { app, repo, catalogService, catalogSyncService };
+  return { app, repo, catalogService, catalogSyncService, mediaService, mediaStorage };
 }

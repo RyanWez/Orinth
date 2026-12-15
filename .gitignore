@@ -19,3 +19,6 @@ out/
 .DS_Store
 *.log
 coverage/
+/storage/
+/apps/api/storage/
+/apps/worker/storage/

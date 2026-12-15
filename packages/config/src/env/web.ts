@@ -22,6 +22,10 @@ export const webEnvSchema = z.object({
     (val) => emptyToUndefined(typeof val === "string" ? val : undefined),
     z.string().min(1).optional(),
   ),
+  NEXT_PUBLIC_MEDIA_BASE_URL: z.preprocess(
+    (val) => emptyToUndefined(typeof val === "string" ? val : undefined),
+    z.url().optional(),
+  ),
 });
 
 export type WebEnv = z.infer<typeof webEnvSchema>;

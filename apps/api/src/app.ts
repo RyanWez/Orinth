@@ -14,10 +14,12 @@ import {
   ValidationError,
   type CatalogService,
   type CatalogSyncService,
+  type MediaService,
 } from "@orinth/core";
 import type { Database } from "@orinth/db";
 import type { ApiErrorResponse, ApiSuccessResponse } from "@orinth/types";
 import { createBetterAuthSessionResolver, type SessionResolver } from "./middleware/auth";
+import { createPublicMediaRouter } from "./routes/media";
 import { createV1Router } from "./routes/v1";
 import { createWebhooksRouter } from "./routes/webhooks";
 
@@ -28,6 +30,7 @@ export interface CreateAppOptions {
   telegramWebhookSecret?: string;
   catalogService: CatalogService;
   catalogSyncService: CatalogSyncService;
+  mediaService?: MediaService;
   sessionResolver?: SessionResolver;
 }
 
@@ -62,6 +65,10 @@ export function createApp(options: CreateAppOptions) {
     return c.json(body, 200);
   });
 
+  if (options.mediaService) {
+    app.route("/media", createPublicMediaRouter(options.mediaService));
+  }
+
   app.all("/api/auth/*", (c) => options.auth.handler(c.req.raw));
 
   const sessionResolver = options.sessionResolver ?? createBetterAuthSessionResolver(options.auth);
@@ -71,6 +78,7 @@ export function createApp(options: CreateAppOptions) {
     createV1Router({
       catalogService: options.catalogService,
       catalogSyncService: options.catalogSyncService,
+      mediaService: options.mediaService,
       sessionResolver,
     }),
   );
