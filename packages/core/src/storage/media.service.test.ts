@@ -224,6 +224,7 @@ describe("MediaService & LocalDiskMediaStorage", () => {
     const mlbb = await repo.getProductByExternalCategory("resellcodes", "mlbb_global");
     expect(mlbb?.imageUrl).toMatch(/^https:\/\/cdn\.orinth\.example\/media\/games\/.*\.jpg$/);
     expect(mlbb?.imageUrl).not.toContain("resell.codes");
+    expect(mlbb?.imageUrl).not.toContain("resellcodes");
 
     // Simulate failed remote cover fetch on next offer sync: must keep existing own URL and NEVER store resell.codes
     shouldFailRemote = true;

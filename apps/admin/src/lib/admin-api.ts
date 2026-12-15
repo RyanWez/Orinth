@@ -53,14 +53,19 @@ export function isAdminAuthError(error: unknown): boolean {
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const SYNC_REQUEST_TIMEOUT_MS = 120_000;
 
 function apiBaseUrl(): string {
   return adminEnv.NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
 }
 
-async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
   try {
@@ -144,6 +149,7 @@ export async function triggerSupplierSync(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
+    SYNC_REQUEST_TIMEOUT_MS,
   );
 }
 
@@ -172,6 +178,27 @@ export async function fetchAdminProducts(
   return requestJson<PaginatedResponse<AdminProductDto>>(
     `/api/v1/admin/catalog/products?${params.toString()}`,
   );
+}
+
+export async function fetchAllAdminProducts(
+  query: Omit<Partial<ListAdminProductsQuery>, "page" | "pageSize"> = {},
+): Promise<AdminProductDto[]> {
+  const pageSize = 100;
+  const maxPages = 20;
+  const firstPage = await fetchAdminProducts({ ...query, page: 1, pageSize });
+  const totalPages = Math.min(Math.ceil(firstPage.total / pageSize), maxPages);
+
+  if (totalPages <= 1) {
+    return firstPage.items;
+  }
+
+  const remainingPages = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) =>
+      fetchAdminProducts({ ...query, page: index + 2, pageSize }),
+    ),
+  );
+
+  return [firstPage.items, ...remainingPages.map((page) => page.items)].flat();
 }
 
 export async function patchAdminProduct(

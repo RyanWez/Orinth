@@ -22,8 +22,8 @@ import {
   AdminApiError,
   adjustAdminWallet,
   fetchAdminOrders,
-  fetchAdminProducts,
   fetchAdminSuppliers,
+  fetchAllAdminProducts,
   fetchExchangeRates,
   fetchSupplierSyncRuns,
   isAdminAuthError,
@@ -116,15 +116,15 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
   const liveQuery = useQuery<LiveSnapshot, AdminApiError>({
     queryKey: ["admin", "workspace", checkHealthFlag],
     queryFn: async () => {
-      const [suppliers, productsPage, exchangeRates, ordersPage] = await Promise.all([
+      const [suppliers, products, exchangeRates, ordersPage] = await Promise.all([
         fetchAdminSuppliers(checkHealthFlag),
-        fetchAdminProducts({ page: 1, pageSize: 100 }),
+        fetchAllAdminProducts(),
         fetchExchangeRates(),
         fetchAdminOrders({ page: 1, pageSize: 50 }),
       ]);
       return {
         suppliers,
-        products: productsPage.items,
+        products,
         exchangeRates,
         orders: ordersPage.items,
       };

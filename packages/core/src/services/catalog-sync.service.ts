@@ -81,8 +81,13 @@ export class CatalogSyncService {
         ? params.existingImageUrl
         : null;
 
-    if (!params.remoteUrl) {
+    // Preserve existing Orinth-hosted cover (already mirrored or admin custom upload)
+    if (ownFallback) {
       return ownFallback;
+    }
+
+    if (!params.remoteUrl) {
+      return null;
     }
 
     if (mediaService.isOwnPublicUrl(params.remoteUrl)) {
@@ -91,14 +96,13 @@ export class CatalogSyncService {
 
     let mirrorPromise = params.mirrorCache.get(params.remoteUrl);
     if (!mirrorPromise) {
-      const hintParts = [slugify(params.supplierCode), slugify(params.externalCategoryId)].filter(
-        Boolean,
-      );
+      // Never leak supplier names into public white-label media filenames
+      const filenameHint = slugify(params.externalCategoryId) || "cover";
       mirrorPromise = mediaService
         .mirrorRemoteImage({
           remoteUrl: params.remoteUrl,
           folder: "games",
-          filenameHint: hintParts.join("-") || undefined,
+          filenameHint,
         })
         .then((result) => result.url)
         .catch((error: unknown) => {
@@ -155,21 +159,37 @@ export class CatalogSyncService {
         const categories = await adapter.listCatalogCategories();
         const activeIds: string[] = [];
 
+        // Fetch existing records and mirror unique remote cover images in bounded concurrent batches
+        const BRAND_MIRROR_CONCURRENCY = 8;
+        const resolvedImages = new Map<string, string | null>();
+
+        if (this.deps.mediaService) {
+          for (let i = 0; i < categories.length; i += BRAND_MIRROR_CONCURRENCY) {
+            const batch = categories.slice(i, i + BRAND_MIRROR_CONCURRENCY);
+            await Promise.all(
+              batch.map(async (cat) => {
+                const existing = await this.deps.repo.getProductByExternalCategory(
+                  adapter.code,
+                  cat.externalCategoryId,
+                );
+                const resolved = await this.resolveMirroredImageUrl({
+                  remoteUrl: cat.imageUrl,
+                  existingImageUrl: existing?.imageUrl ?? null,
+                  supplierCode: adapter.code,
+                  externalCategoryId: cat.externalCategoryId,
+                  mirrorCache,
+                });
+                resolvedImages.set(cat.externalCategoryId, resolved);
+              }),
+            );
+          }
+        }
+
         for (const cat of categories) {
           activeIds.push(cat.externalCategoryId);
-          const existing = this.deps.mediaService
-            ? await this.deps.repo.getProductByExternalCategory(
-                adapter.code,
-                cat.externalCategoryId,
-              )
-            : null;
-          const resolvedImageUrl = await this.resolveMirroredImageUrl({
-            remoteUrl: cat.imageUrl,
-            existingImageUrl: existing?.imageUrl ?? null,
-            supplierCode: adapter.code,
-            externalCategoryId: cat.externalCategoryId,
-            mirrorCache,
-          });
+          const resolvedImageUrl = this.deps.mediaService
+            ? (resolvedImages.get(cat.externalCategoryId) ?? null)
+            : (cat.imageUrl ?? null);
 
           await this.deps.repo.upsertSyncedProduct({
             slug: buildProductSlug(cat.name, cat.region, cat.externalCategoryId),

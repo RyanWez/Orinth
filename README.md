@@ -55,6 +55,15 @@ orinth/
 | Telegram bot commands, keyboards & callbacks  | `apps/bot/src/`           | Launches Mini App and delegates business actions to API / `@orinth/core`        |
 | Queue definitions & background job processors | `apps/worker/src/`        | Uses BullMQ + `@orinth/suppliers` + `@orinth/core` + `@orinth/db`               |
 
+## Infrastructure Strategy (Dev vs Production)
+
+| Environment     | PostgreSQL                                             | Redis / Queue                                                    | Media Storage                                                                                   |
+| --------------- | ------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| **Development** | **Neon** (managed PostgreSQL with SSL) or local Docker | **Upstash** (managed Redis over TLS `rediss://`) or local Docker | Local disk (`MEDIA_STORAGE_DRIVER=local`, shared `../../storage/media` served at `/media/*`)    |
+| **Production**  | **Aiven** (unified managed PostgreSQL)                 | **Aiven** (unified managed Valkey / Redis)                       | Cloudflare R2 / S3-compatible object storage (`MEDIA_STORAGE_DRIVER=s3`) with custom CDN domain |
+
+> **Note:** Keep real credentials strictly in local gitignored `.env` / `.env.local` files or production secret managers — never commit them to the repository.
+
 ## Local Development Setup
 
 ### Prerequisites

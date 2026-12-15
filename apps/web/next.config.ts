@@ -2,9 +2,18 @@ import type { NextConfig } from "next";
 
 type RemotePattern = NonNullable<NonNullable<NextConfig["images"]>["remotePatterns"]>[number];
 
-function buildMediaRemotePatterns(): RemotePattern[] {
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1";
+}
+
+function buildMediaImageConfig(): {
+  remotePatterns: RemotePattern[];
+  allowLocalIp: boolean;
+} {
   const patterns: RemotePattern[] = [];
   const seen = new Set<string>();
+  let allowLocalIp = process.env.NODE_ENV !== "production";
 
   const addUrl = (rawUrl: string | undefined, pathname: string) => {
     if (!rawUrl?.trim()) return;
@@ -13,6 +22,9 @@ function buildMediaRemotePatterns(): RemotePattern[] {
       const protocol =
         parsed.protocol === "http:" ? "http" : parsed.protocol === "https:" ? "https" : null;
       if (!protocol) return;
+      if (isLoopbackHost(parsed.hostname)) {
+        allowLocalIp = true;
+      }
       const key = `${protocol}:${parsed.hostname}:${parsed.port}:${pathname}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -35,8 +47,10 @@ function buildMediaRemotePatterns(): RemotePattern[] {
     addUrl("http://127.0.0.1:4000", "/media/**");
   }
 
-  return patterns;
+  return { remotePatterns: patterns, allowLocalIp };
 }
+
+const mediaImages = buildMediaImageConfig();
 
 const nextConfig: NextConfig = {
   agentRules: false,
@@ -44,8 +58,8 @@ const nextConfig: NextConfig = {
     agentUpgrade: false,
   },
   images: {
-    dangerouslyAllowLocalIP: process.env.NODE_ENV !== "production",
-    remotePatterns: buildMediaRemotePatterns(),
+    dangerouslyAllowLocalIP: mediaImages.allowLocalIp,
+    remotePatterns: mediaImages.remotePatterns,
   },
   transpilePackages: ["@orinth/ui", "@orinth/auth", "@orinth/config", "@orinth/types"],
 };
