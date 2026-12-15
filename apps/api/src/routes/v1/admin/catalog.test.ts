@@ -92,9 +92,15 @@ describe("Admin Catalog API (/api/v1/admin)", () => {
       body: JSON.stringify({
         fixedSellingPriceMinor: 8500,
         fixedSellingCurrency: "MMK",
+        groupName: "Weekly Specials",
       }),
     });
     expect(patchOfferRes.status).toBe(200);
+    const patchOfferJson = (await patchOfferRes.json()) as {
+      data: { groupName: string | null; resolvedGroup: string };
+    };
+    expect(patchOfferJson.data.groupName).toBe("Weekly Specials");
+    expect(patchOfferJson.data.resolvedGroup).toBe("Weekly Specials");
 
     const publicRes = await app.request("/api/v1/catalog/products/mobile-legends-global");
     expect(publicRes.status).toBe(200);
@@ -102,7 +108,11 @@ describe("Admin Catalog API (/api/v1/admin)", () => {
       data: {
         name: string;
         isFeatured: boolean;
-        offers: Array<{ id: string; price: { amountMinor: number; currency: string } }>;
+        offers: Array<{
+          id: string;
+          group: string;
+          price: { amountMinor: number; currency: string };
+        }>;
       };
     };
     expect(publicJson.data.name).toBe("MLBB VIP Shop");
@@ -111,6 +121,9 @@ describe("Admin Catalog API (/api/v1/admin)", () => {
       amountMinor: 8500,
       currency: "MMK",
     });
+    expect(publicJson.data.offers.find((o) => o.id === weeklyOffer.id)?.group).toBe(
+      "Weekly Specials",
+    );
 
     const runsRes = await app.request("/api/v1/admin/suppliers/mock/sync-runs", {
       headers: { "x-test-role": "ADMIN" },

@@ -24,6 +24,7 @@ export type ListPublicProductsQuery = z.infer<typeof ListPublicProductsQuerySche
 export const PublicOfferDtoSchema = z.object({
   id: z.string(),
   name: z.string(),
+  group: z.string(),
   price: MoneySchema,
   stock: z.number().int().nullable(),
   minQuantity: z.number().int(),
@@ -71,6 +72,8 @@ export const AdminOfferDtoSchema = z.object({
   name: z.string(),
   customName: z.string().nullable(),
   displayName: z.string(),
+  groupName: z.string().nullable(),
+  resolvedGroup: z.string(),
   supplierCostUsd4: z.number().int().nonnegative(),
   marginBpsOverride: z.number().int().nullable(),
   fixedSellingPriceMinor: z.number().int().nonnegative().nullable(),
@@ -130,6 +133,7 @@ export type UpdateAdminProductBody = z.infer<typeof UpdateAdminProductBodySchema
 export const UpdateAdminOfferBodySchema = z
   .object({
     customName: z.string().trim().min(1).max(200).nullable().optional(),
+    groupName: z.string().trim().min(1).max(80).nullable().optional(),
     marginBpsOverride: z.number().int().min(0).max(50000).nullable().optional(),
     fixedSellingPriceMinor: z.number().int().nonnegative().nullable().optional(),
     fixedSellingCurrency: CurrencyCodeSchema.nullable().optional(),

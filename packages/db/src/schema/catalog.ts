@@ -65,6 +65,7 @@ export const catalogOffer = pgTable(
     externalOfferId: text("external_offer_id").notNull(),
     name: text("name").notNull(),
     customName: text("custom_name"),
+    groupName: text("group_name"),
     supplierCostUsd4: bigint("supplier_cost_usd4", { mode: "number" }).notNull(),
     marginBpsOverride: integer("margin_bps_override"),
     fixedSellingPriceMinor: bigint("fixed_selling_price_minor", { mode: "number" }),

@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Activity, Coins, Gauge, RefreshCw, Server, Sparkles } from "lucide-react";
-import { motion } from "motion/react";
+import { LayoutGroup, motion } from "motion/react";
 import {
   Badge,
   Button,
@@ -100,6 +100,8 @@ export function SuppliersPanel() {
     () => exchangeRates.find((rate) => rate.quoteCurrency === "MMK"),
     [exchangeRates],
   );
+
+  const getSyncRunRowId = useCallback((row: SupplierSyncRunDto) => row.id, []);
 
   const handleHealthCheck = async () => {
     setBusyAction("health");
@@ -418,40 +420,43 @@ export function SuppliersPanel() {
               Audit trail of manual and scheduled supplier synchronization jobs.
             </p>
           </div>
-          <div className="border-border bg-secondary inline-flex rounded-full border p-0.5">
-            {suppliers.map((sup) => {
-              const active = selectedSyncSupplierCode === sup.code;
-              return (
-                <button
-                  key={sup.code}
-                  id={`sync-runs-tab-${sup.code}`}
-                  type="button"
-                  onClick={() => setSelectedSyncSupplierCode(sup.code)}
-                  className={cn(
-                    "relative cursor-pointer rounded-full px-3 py-1 font-mono text-xs font-semibold transition-colors",
-                    active
-                      ? "text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="sync-runs-supplier-pill"
-                      transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                      className="bg-primary absolute inset-0 rounded-full shadow-xs"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10">{sup.code}</span>
-                </button>
-              );
-            })}
-          </div>
+          <LayoutGroup id="sync-runs-supplier-filter">
+            <div className="border-border bg-secondary inline-flex rounded-full border p-0.5">
+              {suppliers.map((sup) => {
+                const active = selectedSyncSupplierCode === sup.code;
+                return (
+                  <button
+                    key={sup.code}
+                    id={`sync-runs-tab-${sup.code}`}
+                    type="button"
+                    onClick={() => setSelectedSyncSupplierCode(sup.code)}
+                    className={cn(
+                      "relative cursor-pointer rounded-full px-3 py-1 font-mono text-xs font-semibold transition-colors",
+                      active
+                        ? "text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="sync-runs-supplier-pill"
+                        transition={{ type: "spring", stiffness: 360, damping: 32, mass: 0.8 }}
+                        className="bg-primary absolute inset-0 rounded-full shadow-xs"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{sup.code}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
         </div>
 
         <DataTable
           columns={syncRunColumns}
           data={syncRuns}
+          getRowId={getSyncRunRowId}
           emptyMessage={`No sync runs recorded yet for "${selectedSyncSupplierCode}".`}
         />
       </section>

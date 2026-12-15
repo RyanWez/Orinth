@@ -400,10 +400,13 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
               if (offer.id !== id) return offer;
               const customName =
                 patch.customName !== undefined ? patch.customName : offer.customName;
+              const groupName = patch.groupName !== undefined ? patch.groupName : offer.groupName;
               const next: AdminOfferDto = {
                 ...offer,
                 customName,
                 displayName: customName ?? offer.name,
+                groupName,
+                resolvedGroup: groupName ?? offer.resolvedGroup,
                 marginBpsOverride:
                   patch.marginBpsOverride !== undefined
                     ? patch.marginBpsOverride
@@ -790,33 +793,63 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [isPreview, queryClient]);
 
-  const value: AdminWorkspaceContextValue = {
-    mode,
-    isPreview,
-    isLoading: liveQuery.isPending,
-    isRefreshing: liveQuery.isFetching && !liveQuery.isPending,
-    sessionUser,
-    suppliers,
-    syncRuns,
-    products,
-    exchangeRates,
-    orders,
-    pendingSlipCount,
-    selectedSyncSupplierCode,
-    setSelectedSyncSupplierCode,
-    refreshWorkspace,
-    syncSupplier,
-    updateProduct,
-    updateOffer,
-    bulkUpdateOffersVisibility,
-    saveExchangeRate,
-    uploadCustomCover,
-    importCoverFromUrl,
-    reviewPayment,
-    retryFulfillment,
-    adjustWallet,
-    signOut,
-  };
+  const isFetchingWorkspace = liveQuery.isFetching && !liveQuery.isPending;
+
+  const value = useMemo<AdminWorkspaceContextValue>(
+    () => ({
+      mode,
+      isPreview,
+      isLoading: liveQuery.isPending,
+      isRefreshing: isFetchingWorkspace,
+      sessionUser,
+      suppliers,
+      syncRuns,
+      products,
+      exchangeRates,
+      orders,
+      pendingSlipCount,
+      selectedSyncSupplierCode,
+      setSelectedSyncSupplierCode,
+      refreshWorkspace,
+      syncSupplier,
+      updateProduct,
+      updateOffer,
+      bulkUpdateOffersVisibility,
+      saveExchangeRate,
+      uploadCustomCover,
+      importCoverFromUrl,
+      reviewPayment,
+      retryFulfillment,
+      adjustWallet,
+      signOut,
+    }),
+    [
+      adjustWallet,
+      bulkUpdateOffersVisibility,
+      exchangeRates,
+      importCoverFromUrl,
+      isFetchingWorkspace,
+      isPreview,
+      liveQuery.isPending,
+      mode,
+      orders,
+      pendingSlipCount,
+      products,
+      refreshWorkspace,
+      retryFulfillment,
+      reviewPayment,
+      saveExchangeRate,
+      selectedSyncSupplierCode,
+      sessionUser,
+      signOut,
+      suppliers,
+      syncRuns,
+      syncSupplier,
+      updateOffer,
+      updateProduct,
+      uploadCustomCover,
+    ],
+  );
 
   return <AdminWorkspaceContext.Provider value={value}>{children}</AdminWorkspaceContext.Provider>;
 }

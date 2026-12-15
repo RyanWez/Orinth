@@ -1,22 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button, cn } from "@orinth/ui";
+import { Button } from "@orinth/ui";
 
 export interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
   emptyMessage?: string;
   pageSize?: number;
+  getRowId?: (row: TData) => string;
 }
 
-export function DataTable<TData, TValue>({
+function DataTableInner<TData, TValue>({
   columns,
   data,
   emptyMessage = "No records found.",
   pageSize,
+  getRowId,
 }: DataTableProps<TData, TValue>) {
   const [paginationState, setPaginationState] = useState<{
     page: number;
@@ -28,23 +30,27 @@ export function DataTable<TData, TValue>({
     pageSize && data.length > 0 ? Math.max(1, Math.ceil(data.length / pageSize)) : 1;
   const safePage = Math.min(currentPage, totalPages);
 
-  const visibleData =
-    pageSize && data.length > pageSize
-      ? data.slice((safePage - 1) * pageSize, safePage * pageSize)
-      : data;
+  const visibleData = useMemo(
+    () =>
+      pageSize && data.length > pageSize
+        ? data.slice((safePage - 1) * pageSize, safePage * pageSize)
+        : data,
+    [data, pageSize, safePage],
+  );
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: visibleData,
     columns,
     getCoreRowModel: getCoreRowModel(),
+    ...(getRowId ? { getRowId } : {}),
   });
 
   const startIndex = pageSize ? (safePage - 1) * pageSize + 1 : 1;
   const endIndex = pageSize ? Math.min(safePage * pageSize, data.length) : data.length;
 
   return (
-    <div className="border-border bg-card @container overflow-hidden rounded-xl border shadow-xs">
+    <div className="border-border bg-card overflow-hidden rounded-xl border shadow-xs">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] caption-bottom text-sm">
           <thead className="bg-muted/60 border-border border-b">
@@ -65,13 +71,10 @@ export function DataTable<TData, TValue>({
           </thead>
           <tbody>
             {table.getRowModel().rows.length > 0 ? (
-              table.getRowModel().rows.map((row, index) => (
+              table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
-                  className={cn(
-                    "hover:bg-muted/35 border-border/70 border-b transition-colors last:border-0",
-                    index >= 15 && "orinth-deferred-row",
-                  )}
+                  className="hover:bg-muted/35 border-border/70 border-b transition-colors last:border-0"
                 >
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-4 py-3 align-middle">
@@ -142,3 +145,6 @@ export function DataTable<TData, TValue>({
     </div>
   );
 }
+
+const MemoDataTable = memo(DataTableInner) as typeof DataTableInner;
+export { MemoDataTable as DataTable };

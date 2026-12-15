@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { CheckCircle2, Clock, Eye, Search, ShoppingBag, Wallet } from "lucide-react";
 import {
@@ -64,6 +64,8 @@ export function OrdersPanel() {
     () => orders.find((order) => order.id === selectedOrderId) ?? null,
     [orders, selectedOrderId],
   );
+
+  const getOrderRowId = useCallback((row: AdminOrderDto) => row.id, []);
 
   const columns = useMemo<ColumnDef<AdminOrderDto>[]>(
     () => [
@@ -330,6 +332,7 @@ export function OrdersPanel() {
         columns={columns}
         data={filteredOrders}
         pageSize={50}
+        getRowId={getOrderRowId}
         emptyMessage="No orders match your current filters."
       />
 

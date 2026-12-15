@@ -117,6 +117,28 @@ describe("CatalogService", () => {
     const detail = await catalogService.getPublicProductBySlug("mobile-legends-global", "MMK");
     const updatedWeekly = detail.offers.find((o) => o.id === weeklyOffer.id)!;
     expect(updatedWeekly.price).toEqual({ amountMinor: 7950, currency: "MMK" });
+    expect(updatedWeekly.group).toBe("Passes & Memberships");
+    expect(detail.offers.find((o) => o.name === "86 Diamonds")?.group).toBe("Diamonds");
+
+    const overriddenAdminOffer = await catalogService.updateAdminOffer(weeklyOffer.id, {
+      groupName: "VIP Specials",
+    });
+    expect(overriddenAdminOffer.groupName).toBe("VIP Specials");
+    expect(overriddenAdminOffer.resolvedGroup).toBe("VIP Specials");
+
+    const afterOverrideDetail = await catalogService.getPublicProductBySlug(
+      "mobile-legends-global",
+      "MMK",
+    );
+    expect(afterOverrideDetail.offers.find((o) => o.id === weeklyOffer.id)?.group).toBe(
+      "VIP Specials",
+    );
+
+    const clearedAdminOffer = await catalogService.updateAdminOffer(weeklyOffer.id, {
+      groupName: null,
+    });
+    expect(clearedAdminOffer.groupName).toBeNull();
+    expect(clearedAdminOffer.resolvedGroup).toBe("Passes & Memberships");
 
     const suppliers = await catalogService.listSuppliers(true);
     expect(suppliers[0]?.code).toBe("mock");

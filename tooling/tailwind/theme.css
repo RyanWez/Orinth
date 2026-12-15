@@ -283,12 +283,6 @@
   }
 }
 
-/* Below-fold DataTable row rendering optimization */
-.orinth-deferred-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 64px;
-}
-
 /* Native top-layer <dialog> motion + scroll containment */
 dialog.orinth-dialog {
   opacity: 0;
@@ -351,82 +345,6 @@ dialog.orinth-dialog[open]:where(:not([data-closing])) {
   }
 }
 
-/* Scrollable container affordance shadows */
-@keyframes orinth-show-scroll-shadow {
-  to {
-    opacity: 1;
-  }
-}
-
-.orinth-scroll-shadows {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  container-type: scroll-state;
-
-  &::before,
-  &::after {
-    content: "";
-    display: block;
-    position: sticky;
-    block-size: 1rem;
-    z-index: 10;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 180ms ease-out;
-  }
-
-  &::before {
-    inset-block-start: 0;
-    margin-block-end: -1rem;
-    background: radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.14), transparent);
-  }
-
-  &::after {
-    inset-block-end: 0;
-    margin-block-start: -1rem;
-    background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.14), transparent);
-  }
-}
-
-.dark .orinth-scroll-shadows {
-  &::before {
-    background: radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.4), transparent);
-  }
-
-  &::after {
-    background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.4), transparent);
-  }
-}
-
-@container scroll-state(scrollable: block-start) {
-  .orinth-scroll-shadows::before {
-    opacity: 1;
-  }
-}
-
-@container scroll-state(scrollable: block-end) {
-  .orinth-scroll-shadows::after {
-    opacity: 1;
-  }
-}
-
-@supports not (container-type: scroll-state) {
-  .orinth-scroll-shadows::before,
-  .orinth-scroll-shadows::after {
-    animation: orinth-show-scroll-shadow linear both;
-    animation-timeline: scroll();
-  }
-
-  .orinth-scroll-shadows::before {
-    animation-range: 0 1.5rem;
-  }
-
-  .orinth-scroll-shadows::after {
-    animation-direction: reverse;
-    animation-range: calc(100% - 1.5rem) 100%;
-  }
-}
-
 /* Top-layer popup toast viewport (floats cleanly above open modal <dialog>s) */
 .orinth-toast-viewport {
   position: fixed;
@@ -443,4 +361,16 @@ dialog.orinth-dialog[open]:where(:not([data-closing])) {
 
 .orinth-toast-viewport::backdrop {
   display: none;
+}
+
+/* Horizontal single-row tab scroller without blurred/faded edge masks */
+.orinth-tab-scroller {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }

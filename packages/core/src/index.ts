@@ -1,4 +1,5 @@
 export * from "./errors";
+export * from "./utils/offer-group";
 export * from "./utils/slug";
 export * from "./repositories/catalog.repository";
 export * from "./repositories/order.repository";

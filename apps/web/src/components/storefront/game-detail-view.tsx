@@ -1,20 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
+  Crown,
+  Gem,
+  Gift,
   Info,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Tag,
   Wallet,
   Zap,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import {
   Button,
   Input,
@@ -26,7 +30,7 @@ import {
   Skeleton,
   cn,
 } from "@orinth/ui";
-import type { PaymentMethod, ProductInputField } from "@orinth/types";
+import type { PaymentMethod, ProductInputField, PublicOfferDto } from "@orinth/types";
 import { fetchPublicProductBySlug } from "@/lib/catalog-api";
 import { formatMoney } from "@/lib/money";
 import { createOrder, fetchCustomerWallet } from "@/lib/order-api";
@@ -65,11 +69,119 @@ const PAYMENT_METHODS: ReadonlyArray<{
   },
 ];
 
+const OFFER_GROUP_RANKS: Record<string, number> = {
+  "First Top-Up Bonus": 10,
+  "Passes & Memberships": 20,
+  "Level Up Packages": 25,
+  "Value & Special Packs": 30,
+  Diamonds: 40,
+  "UC Top-Up": 40,
+  "Genesis Crystals": 40,
+  Tokens: 40,
+  "Valorant Points": 40,
+  Gold: 40,
+  Coins: 40,
+  Packages: 40,
+  "WOW Coins": 50,
+};
+
+interface OfferGroupSection {
+  name: string;
+  offers: PublicOfferDto[];
+  rank: number;
+  subtitle?: string;
+  icon: typeof Sparkles;
+  iconClass: string;
+}
+
+function getOfferGroupMeta(
+  groupName: string,
+  groupOffers: PublicOfferDto[],
+): Omit<OfferGroupSection, "name" | "offers"> {
+  if (groupName === "First Top-Up Bonus") {
+    const hasDiamonds = groupOffers.some((offer) => /\bdiamonds?\b/i.test(offer.name));
+    return {
+      rank: OFFER_GROUP_RANKS[groupName] ?? 10,
+      subtitle: hasDiamonds
+        ? "Double Diamond bonus on first recharge per tier"
+        : "First-time purchase bonus",
+      icon: Sparkles,
+      iconClass: "bg-coral-soft text-coral-foreground",
+    };
+  }
+
+  if (groupName === "Passes & Memberships") {
+    return {
+      rank: OFFER_GROUP_RANKS[groupName] ?? 20,
+      subtitle: "Weekly Pass, Elite Packs & subscriptions",
+      icon: Crown,
+      iconClass: "bg-accent text-accent-foreground",
+    };
+  }
+
+  if (groupName === "Level Up Packages") {
+    return {
+      rank: OFFER_GROUP_RANKS[groupName] ?? 25,
+      subtitle: "Milestone rewards unlocked by account level",
+      icon: Gift,
+      iconClass: "bg-instant-soft text-instant-foreground",
+    };
+  }
+
+  if (groupName === "Value & Special Packs") {
+    return {
+      rank: OFFER_GROUP_RANKS[groupName] ?? 30,
+      subtitle: "Curated bundles & upgrade materials",
+      icon: Gift,
+      iconClass: "bg-instant-soft text-instant-foreground",
+    };
+  }
+
+  if (groupName === "WOW Coins") {
+    return {
+      rank: OFFER_GROUP_RANKS[groupName] ?? 50,
+      subtitle: "World of Wonder creation coins",
+      icon: Gem,
+      iconClass: "bg-secondary text-foreground",
+    };
+  }
+
+  if (groupName in OFFER_GROUP_RANKS) {
+    return {
+      rank: OFFER_GROUP_RANKS[groupName] ?? 40,
+      icon: Gem,
+      iconClass: "bg-secondary text-foreground",
+    };
+  }
+
+  return {
+    rank: 28,
+    icon: Tag,
+    iconClass: "bg-accent text-accent-foreground",
+  };
+}
+
+function toTabDomId(value: string): string {
+  return (
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "group"
+  );
+}
+
 export function GameDetailView({ slug }: GameDetailViewProps) {
   const router = useRouter();
   const { currency } = useStorefrontCurrency();
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const tabButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
+  const [tabSelection, setTabSelection] = useState<{ group: string; direction: number }>({
+    group: "ALL",
+    direction: 1,
+  });
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod>("KPAY");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -91,8 +203,108 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
 
   const product = detailQuery.data?.data ?? null;
   const source = detailQuery.data?.source ?? null;
-  const offers = product?.offers ?? [];
-  const activeOffer = offers.find((o) => o.id === selectedOfferId) ?? offers[0] ?? null;
+  const offers = useMemo(() => product?.offers ?? [], [product?.offers]);
+
+  const offerGroups = useMemo<OfferGroupSection[]>(() => {
+    const groupedMap = new Map<string, PublicOfferDto[]>();
+    for (const offer of offers) {
+      const groupName = offer.group || "Packages";
+      const list = groupedMap.get(groupName);
+      if (list) {
+        list.push(offer);
+      } else {
+        groupedMap.set(groupName, [offer]);
+      }
+    }
+
+    return Array.from(groupedMap.entries())
+      .map(([name, groupOffers]) => ({
+        name,
+        offers: groupOffers,
+        ...getOfferGroupMeta(name, groupOffers),
+      }))
+      .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.name.localeCompare(b.name)));
+  }, [offers]);
+
+  const hasMultipleGroups = offerGroups.length > 1;
+  const resolvedActiveGroup =
+    hasMultipleGroups &&
+    tabSelection.group !== "ALL" &&
+    offerGroups.some((group) => group.name === tabSelection.group)
+      ? tabSelection.group
+      : "ALL";
+
+  const visibleGroups = useMemo(
+    () =>
+      resolvedActiveGroup === "ALL"
+        ? offerGroups
+        : offerGroups.filter((group) => group.name === resolvedActiveGroup),
+    [offerGroups, resolvedActiveGroup],
+  );
+
+  const groupTabs = useMemo(
+    () =>
+      hasMultipleGroups
+        ? [
+            { key: "ALL", label: "All", count: offers.length },
+            ...offerGroups.map((group) => ({
+              key: group.name,
+              label: group.name,
+              count: group.offers.length,
+            })),
+          ]
+        : [],
+    [hasMultipleGroups, offerGroups, offers.length],
+  );
+
+  const bestValueOfferId = useMemo(() => {
+    if (offers.length === 0) return null;
+    if (offers.length === 1) return offers[0]?.id ?? null;
+    const featuredPass = offers.find((offer) =>
+      /\b(weekly\s*(diamond\s*)?pass|welkin\s*moon|elite\s*pass\s*lv1-50)\b/i.test(offer.name),
+    );
+    if (featuredPass) return featuredPass.id;
+    const primaryGroup =
+      offerGroups.find((group) => group.rank === 40) ?? offerGroups[0] ?? undefined;
+    return primaryGroup?.offers[1]?.id ?? offers[1]?.id ?? offers[0]?.id ?? null;
+  }, [offers, offerGroups]);
+
+  const activeOffer =
+    offers.find((o) => o.id === selectedOfferId) ?? offerGroups[0]?.offers[0] ?? offers[0] ?? null;
+
+  const selectGroupTab = (groupKey: string, buttonEl?: HTMLButtonElement | null) => {
+    buttonEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const prevIndex = groupTabs.findIndex((tab) => tab.key === resolvedActiveGroup);
+    const nextIndex = groupTabs.findIndex((tab) => tab.key === groupKey);
+    const direction = nextIndex >= prevIndex ? 1 : -1;
+    setTabSelection({ group: groupKey, direction });
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  };
+
+  const handleGroupTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (groupTabs.length === 0) return;
+
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % groupTabs.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + groupTabs.length) % groupTabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = groupTabs.length - 1;
+    }
+
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = groupTabs[nextIndex];
+    const nextButton = tabButtonRefs.current[nextIndex];
+    if (!nextTab || !nextButton) return;
+    nextButton.focus();
+    selectGroupTab(nextTab.key, nextButton);
+  };
 
   const resolveFieldValue = (field: ProductInputField): string => {
     const existing = fieldValues[field.key];
@@ -219,9 +431,9 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
             </Button>
           </div>
         ) : (
-          <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* Left Column: Header + Account Form + Package Grid + Payment Method */}
-            <div className="flex flex-col gap-6">
+            <div className="flex min-w-0 flex-col gap-6">
               {/* Game Header Card */}
               <motion.section
                 initial={{ opacity: 0, y: 8 }}
@@ -370,7 +582,7 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
               </section>
 
               {/* Step 2: Select Package */}
-              <section className="border-border bg-card rounded-2xl border p-4 shadow-xs sm:p-5">
+              <section className="border-border bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5">
                 <div className="mb-4 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <span className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold">
@@ -392,14 +604,149 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                   <div className="border-border text-muted-foreground rounded-xl border border-dashed px-4 py-8 text-center text-xs font-medium">
                     No packages are currently available for this title.
                   </div>
+                ) : hasMultipleGroups ? (
+                  <>
+                    <LayoutGroup id="storefront-package-groups">
+                      <motion.div
+                        layoutScroll
+                        role="tablist"
+                        aria-label="Package categories"
+                        className="orinth-tab-scroller mb-3 flex w-full max-w-full min-w-0 items-center gap-1.5 pb-1"
+                      >
+                        {groupTabs.map((tab, index) => {
+                          const isActive = resolvedActiveGroup === tab.key;
+                          const domId = `package-group-tab-${toTabDomId(tab.key)}`;
+                          return (
+                            <button
+                              key={tab.key}
+                              ref={(el) => {
+                                tabButtonRefs.current[index] = el;
+                              }}
+                              id={domId}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              tabIndex={isActive ? 0 : -1}
+                              onKeyDown={(event) => handleGroupTabKeyDown(event, index)}
+                              onClick={(event) => selectGroupTab(tab.key, event.currentTarget)}
+                              className={cn(
+                                "focus-visible:ring-ring/50 relative inline-flex shrink-0 cursor-pointer snap-start items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-200 outline-none focus-visible:ring-[3px]",
+                                isActive
+                                  ? "border-primary text-primary-foreground"
+                                  : "border-border bg-secondary/60 text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {isActive && (
+                                <motion.span
+                                  layoutId="storefront-offer-group-pill"
+                                  transition={{
+                                    type: "spring",
+                                    stiffness: 300,
+                                    damping: 30,
+                                    mass: 0.85,
+                                  }}
+                                  className="bg-primary border-primary absolute inset-0 rounded-full border shadow-xs"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="relative z-10">{tab.label}</span>
+                              <span
+                                className={cn(
+                                  "relative z-10 rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums transition-colors duration-200",
+                                  isActive
+                                    ? "bg-primary-foreground/20 text-primary-foreground"
+                                    : "bg-background/80 text-muted-foreground",
+                                )}
+                              >
+                                {tab.count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </motion.div>
+                    </LayoutGroup>
+
+                    <div
+                      ref={scrollContainerRef}
+                      id="package-scroll-container"
+                      role="tabpanel"
+                      aria-labelledby={`package-group-tab-${toTabDomId(resolvedActiveGroup)}`}
+                      className="max-h-[380px] overflow-y-auto overscroll-contain pr-1 sm:max-h-[460px] sm:pr-1.5"
+                    >
+                      <motion.div
+                        key={resolvedActiveGroup}
+                        initial={{ opacity: 0, x: tabSelection.direction * 12 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                        className="space-y-4"
+                      >
+                        {visibleGroups.map((group) => {
+                          const GroupIcon = group.icon;
+                          return (
+                            <div key={group.name} className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2 px-0.5">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      "flex size-6 shrink-0 items-center justify-center rounded-lg",
+                                      group.iconClass,
+                                    )}
+                                    aria-hidden="true"
+                                  >
+                                    <GroupIcon className="size-3.5" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <h3 className="text-foreground truncate text-xs font-bold sm:text-sm">
+                                      {group.name}
+                                    </h3>
+                                    {group.subtitle && (
+                                      <p className="text-muted-foreground truncate text-[11px]">
+                                        {group.subtitle}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                <span className="bg-secondary text-muted-foreground shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums">
+                                  {group.offers.length}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+                                {group.offers.map((offer) => (
+                                  <OfferChoiceCard
+                                    key={offer.id}
+                                    offer={offer}
+                                    selected={activeOffer?.id === offer.id}
+                                    onSelect={(id) => {
+                                      setSelectedOfferId(id);
+                                      setOrderError(null);
+                                    }}
+                                    popular={offer.id === bestValueOfferId}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </motion.div>
+                    </div>
+
+                    {visibleGroups.reduce((sum, group) => sum + group.offers.length, 0) > 6 && (
+                      <p className="text-muted-foreground mt-2.5 text-center text-[11px] font-medium">
+                        Scroll inside packages to see all{" "}
+                        {visibleGroups.reduce((sum, group) => sum + group.offers.length, 0)} options
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <>
                     <div
+                      ref={scrollContainerRef}
                       id="package-scroll-container"
-                      className="orinth-scroll-shadows max-h-[340px] overflow-y-auto overscroll-contain pr-1 sm:max-h-[420px] sm:pr-1.5"
+                      className="max-h-[340px] overflow-y-auto overscroll-contain pr-1 sm:max-h-[420px] sm:pr-1.5"
                     >
                       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
-                        {offers.map((offer, index) => (
+                        {offers.map((offer) => (
                           <OfferChoiceCard
                             key={offer.id}
                             offer={offer}
@@ -408,7 +755,7 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                               setSelectedOfferId(id);
                               setOrderError(null);
                             }}
-                            popular={index === 1 || (offers.length === 1 && index === 0)}
+                            popular={offer.id === bestValueOfferId}
                           />
                         ))}
                       </div>
@@ -495,7 +842,7 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
             </div>
 
             {/* Right Sidebar: Sticky Order Summary */}
-            <aside className="border-border bg-card sticky top-22 flex flex-col gap-4 rounded-2xl border p-5 shadow-xs">
+            <aside className="border-border bg-card sticky top-22 flex min-w-0 flex-col gap-4 rounded-2xl border p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <h2 className="text-card-foreground text-base font-bold">Order Summary</h2>
                 <span className="bg-instant-soft text-instant-foreground inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold">

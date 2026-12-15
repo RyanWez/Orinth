@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import Image from "next/image";
 import { cn } from "@orinth/ui";
 import { getBrandThumbTheme } from "@/lib/admin-preview-data";
@@ -12,7 +13,7 @@ export interface CoverThumbProps {
   sizeClassName?: string;
 }
 
-export function CoverThumb({
+export const CoverThumb = memo(function CoverThumb({
   imageUrl,
   brand,
   name,
@@ -22,11 +23,7 @@ export function CoverThumb({
   const theme = getBrandThumbTheme(brand, slug);
 
   if (imageUrl) {
-    const isInlineOrLocal =
-      imageUrl.startsWith("data:") ||
-      imageUrl.startsWith("blob:") ||
-      imageUrl.includes("localhost") ||
-      imageUrl.includes("127.0.0.1");
+    const isInlineDataUrl = imageUrl.startsWith("data:") || imageUrl.startsWith("blob:");
 
     return (
       <div
@@ -38,10 +35,12 @@ export function CoverThumb({
         <Image
           src={imageUrl}
           alt={name}
-          fill
-          unoptimized={isInlineOrLocal}
-          sizes="80px"
-          className="object-cover"
+          width={96}
+          height={96}
+          unoptimized={isInlineDataUrl}
+          loading="lazy"
+          decoding="async"
+          className="size-full object-cover"
         />
       </div>
     );
@@ -63,4 +62,4 @@ export function CoverThumb({
       </span>
     </div>
   );
-}
+});

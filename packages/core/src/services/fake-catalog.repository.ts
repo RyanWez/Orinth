@@ -280,6 +280,7 @@ export class FakeCatalogRepository implements CatalogRepository {
           externalOfferId: offer.externalOfferId,
           name: offer.name,
           customName: null,
+          groupName: null,
           supplierCostUsd4: offer.costUsd4,
           marginBpsOverride: null,
           fixedSellingPriceMinor: null,
@@ -457,6 +458,7 @@ export class FakeCatalogRepository implements CatalogRepository {
     const updated: CatalogOfferRecord = {
       ...existing,
       customName: patch.customName !== undefined ? patch.customName : existing.customName,
+      groupName: patch.groupName !== undefined ? patch.groupName : existing.groupName,
       marginBpsOverride:
         patch.marginBpsOverride !== undefined
           ? patch.marginBpsOverride

@@ -15,7 +15,7 @@ import {
   ShoppingBag,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import {
   Badge,
   Button,
@@ -103,81 +103,84 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   const renderNavLinks = (options?: { mobile?: boolean; onNavigate?: () => void }) => {
     const mobile = options?.mobile ?? false;
+    const groupId = mobile ? "admin-mobile-nav" : "admin-desktop-nav";
     const pillLayoutId = mobile ? "admin-mobile-sidebar-pill" : "admin-desktop-sidebar-pill";
 
     return (
-      <nav aria-label="Admin Navigation" className="flex flex-col gap-1">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = !item.disabled && pathname === item.href;
-          const dynamicBadge =
-            item.href === "/orders" && pendingSlipCount > 0
-              ? String(pendingSlipCount)
-              : item.badgeText;
+      <LayoutGroup id={groupId}>
+        <nav aria-label="Admin Navigation" className="flex flex-col gap-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = !item.disabled && pathname === item.href;
+            const dynamicBadge =
+              item.href === "/orders" && pendingSlipCount > 0
+                ? String(pendingSlipCount)
+                : item.badgeText;
 
-          if (item.disabled) {
+            if (item.disabled) {
+              return (
+                <div
+                  key={item.id}
+                  aria-disabled="true"
+                  className="text-muted-foreground/65 flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </span>
+                  {dynamicBadge && (
+                    <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                      {dynamicBadge}
+                    </Badge>
+                  )}
+                </div>
+              );
+            }
+
             return (
-              <div
+              <Link
                 key={item.id}
-                aria-disabled="true"
-                className="text-muted-foreground/65 flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium"
+                id={mobile ? `${item.id}-mobile` : item.id}
+                href={item.href}
+                onClick={options?.onNavigate}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "focus-visible:ring-ring/50 relative flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors outline-none focus-visible:ring-[3px] motion-safe:active:scale-[0.98]",
+                  isActive
+                    ? "text-primary-foreground"
+                    : "text-muted-foreground hover:bg-secondary/80 hover:text-foreground",
+                )}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </span>
-                {dynamicBadge && (
-                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                    {dynamicBadge}
-                  </Badge>
+                {isActive && (
+                  <motion.span
+                    layoutId={pillLayoutId}
+                    transition={{ type: "spring", stiffness: 360, damping: 32, mass: 0.8 }}
+                    className="bg-primary absolute inset-0 rounded-xl shadow-xs"
+                    aria-hidden="true"
+                  />
                 )}
-              </div>
+                <span className="relative z-10 flex w-full items-center justify-between gap-2">
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </span>
+                  {dynamicBadge && (
+                    <Badge
+                      variant={isActive ? "secondary" : "outline"}
+                      className={cn(
+                        "font-mono text-[10px]",
+                        !isActive && "bg-coral-soft text-coral-foreground border-transparent",
+                      )}
+                    >
+                      {dynamicBadge}
+                    </Badge>
+                  )}
+                </span>
+              </Link>
             );
-          }
-
-          return (
-            <Link
-              key={item.id}
-              id={mobile ? `${item.id}-mobile` : item.id}
-              href={item.href}
-              onClick={options?.onNavigate}
-              aria-current={isActive ? "page" : undefined}
-              className={cn(
-                "focus-visible:ring-ring/50 relative flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors outline-none focus-visible:ring-[3px] motion-safe:active:scale-[0.98]",
-                isActive
-                  ? "text-primary-foreground"
-                  : "text-muted-foreground hover:bg-secondary/80 hover:text-foreground",
-              )}
-            >
-              {isActive && (
-                <motion.span
-                  layoutId={pillLayoutId}
-                  transition={{ type: "spring", stiffness: 460, damping: 34, mass: 0.7 }}
-                  className="bg-primary absolute inset-0 rounded-xl shadow-xs"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="relative z-10 flex w-full items-center justify-between gap-2">
-                <span className="flex items-center gap-2.5">
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </span>
-                {dynamicBadge && (
-                  <Badge
-                    variant={isActive ? "secondary" : "outline"}
-                    className={cn(
-                      "font-mono text-[10px]",
-                      !isActive && "bg-coral-soft text-coral-foreground border-transparent",
-                    )}
-                  >
-                    {dynamicBadge}
-                  </Badge>
-                )}
-              </span>
-            </Link>
-          );
-        })}
-      </nav>
+          })}
+        </nav>
+      </LayoutGroup>
     );
   };
 
@@ -433,9 +436,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ) : (
             <motion.div
               key={pathname}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
               className="space-y-6"
             >
               {children}

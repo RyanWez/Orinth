@@ -129,6 +129,7 @@ export interface CatalogOfferRecord {
   externalOfferId: string;
   name: string;
   customName: string | null;
+  groupName: string | null;
   supplierCostUsd4: number;
   marginBpsOverride: number | null;
   fixedSellingPriceMinor: number | null;
@@ -704,7 +705,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
               schema.catalogOffer.externalOfferId,
             ],
             set: {
-              // Preserves admin overrides: customName, marginBpsOverride, fixedSellingPriceMinor, fixedSellingCurrency, isPublished, sortOrder.
+              // Preserves admin overrides: customName, groupName, marginBpsOverride, fixedSellingPriceMinor, fixedSellingCurrency, isPublished, sortOrder.
               name: sql`excluded.name`,
               supplierCostUsd4: sql`excluded.supplier_cost_usd4`,
               stock: sql`excluded.stock`,
@@ -1001,6 +1002,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       .update(schema.catalogOffer)
       .set({
         ...(patch.customName !== undefined ? { customName: patch.customName } : {}),
+        ...(patch.groupName !== undefined ? { groupName: patch.groupName } : {}),
         ...(patch.marginBpsOverride !== undefined
           ? { marginBpsOverride: patch.marginBpsOverride }
           : {}),

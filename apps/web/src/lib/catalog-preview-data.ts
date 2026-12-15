@@ -10,6 +10,7 @@ import type {
 interface PreviewOfferFixture {
   id: string;
   name: string;
+  group: string;
   prices: Record<CurrencyCode, number>;
   stock: number | null;
   minQuantity: number;
@@ -134,9 +135,37 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
     ],
     offers: [
       {
+        id: "off_mlbb_first_50",
+        name: "50 + 5 Diamonds (First Top-Up Bonus)",
+        group: "First Top-Up Bonus",
+        prices: { MMK: 5450, USD: 121, THB: 4150, SGD: 162 },
+        stock: null,
+        minQuantity: 1,
+        maxQuantity: 1,
+      },
+      {
+        id: "off_mlbb_first_150",
+        name: "150 + 15 Diamonds (First Top-Up Bonus)",
+        group: "First Top-Up Bonus",
+        prices: { MMK: 15900, USD: 353, THB: 12150, SGD: 475 },
+        stock: null,
+        minQuantity: 1,
+        maxQuantity: 1,
+      },
+      {
         id: "off_mlbb_weekly",
         name: "Weekly Diamond Pass",
+        group: "Passes & Memberships",
         prices: { MMK: 7950, USD: 175, THB: 5900, SGD: 235 },
+        stock: null,
+        minQuantity: 1,
+        maxQuantity: 1,
+      },
+      {
+        id: "off_mlbb_twilight",
+        name: "Twilight Pass",
+        group: "Passes & Memberships",
+        prices: { MMK: 39500, USD: 875, THB: 29900, SGD: 1190 },
         stock: null,
         minQuantity: 1,
         maxQuantity: 1,
@@ -144,6 +173,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mlbb_86",
         name: "86 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 6400, USD: 142, THB: 4900, SGD: 195 },
         stock: null,
         minQuantity: 1,
@@ -152,6 +182,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mlbb_172",
         name: "172 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 12750, USD: 284, THB: 9700, SGD: 385 },
         stock: null,
         minQuantity: 1,
@@ -160,6 +191,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mlbb_257",
         name: "257 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 18700, USD: 415, THB: 14200, SGD: 560 },
         stock: null,
         minQuantity: 1,
@@ -168,15 +200,8 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mlbb_706",
         name: "706 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 49500, USD: 1100, THB: 37900, SGD: 1490 },
-        stock: null,
-        minQuantity: 1,
-        maxQuantity: 1,
-      },
-      {
-        id: "off_mlbb_twilight",
-        name: "Twilight Pass",
-        prices: { MMK: 39500, USD: 875, THB: 29900, SGD: 1190 },
         stock: null,
         minQuantity: 1,
         maxQuantity: 1,
@@ -207,6 +232,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_pubg_60",
         name: "60 UC",
+        group: "UC Top-Up",
         prices: { MMK: 4250, USD: 95, THB: 3200, SGD: 129 },
         stock: null,
         minQuantity: 1,
@@ -215,6 +241,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_pubg_325",
         name: "325 UC (300 + 25 Bonus)",
+        group: "UC Top-Up",
         prices: { MMK: 21050, USD: 468, THB: 16200, SGD: 635 },
         stock: null,
         minQuantity: 1,
@@ -223,6 +250,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_pubg_660",
         name: "660 UC (600 + 60 Bonus)",
+        group: "UC Top-Up",
         prices: { MMK: 42100, USD: 935, THB: 32200, SGD: 1265 },
         stock: null,
         minQuantity: 1,
@@ -231,6 +259,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_pubg_1800",
         name: "1800 UC (1500 + 300 Bonus)",
+        group: "UC Top-Up",
         prices: { MMK: 104500, USD: 2320, THB: 79900, SGD: 3140 },
         stock: null,
         minQuantity: 1,
@@ -262,6 +291,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_hok_80",
         name: "80 Tokens",
+        group: "Tokens",
         prices: { MMK: 4500, USD: 100, THB: 3450, SGD: 135 },
         stock: null,
         minQuantity: 1,
@@ -270,6 +300,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_hok_240",
         name: "240 Tokens",
+        group: "Tokens",
         prices: { MMK: 13500, USD: 300, THB: 10300, SGD: 405 },
         stock: null,
         minQuantity: 1,
@@ -278,6 +309,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_hok_800",
         name: "800 Tokens",
+        group: "Tokens",
         prices: { MMK: 43500, USD: 966, THB: 33400, SGD: 1310 },
         stock: null,
         minQuantity: 1,
@@ -286,6 +318,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_hok_weekly_plus",
         name: "Weekly Card Plus",
+        group: "Passes & Memberships",
         prices: { MMK: 11200, USD: 249, THB: 8600, SGD: 340 },
         stock: null,
         minQuantity: 1,
@@ -329,6 +362,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_gi_welkin",
         name: "Blessing of the Welkin Moon",
+        group: "Passes & Memberships",
         prices: { MMK: 20500, USD: 455, THB: 15800, SGD: 620 },
         stock: null,
         minQuantity: 1,
@@ -337,6 +371,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_gi_300",
         name: "300 + 30 Genesis Crystals",
+        group: "Genesis Crystals",
         prices: { MMK: 20500, USD: 455, THB: 15800, SGD: 620 },
         stock: null,
         minQuantity: 1,
@@ -345,6 +380,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_gi_980",
         name: "980 + 110 Genesis Crystals",
+        group: "Genesis Crystals",
         prices: { MMK: 61900, USD: 1375, THB: 47500, SGD: 1860 },
         stock: null,
         minQuantity: 1,
@@ -353,6 +389,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_gi_1980",
         name: "1980 + 260 Genesis Crystals",
+        group: "Genesis Crystals",
         prices: { MMK: 124500, USD: 2765, THB: 95500, SGD: 3740 },
         stock: null,
         minQuantity: 1,
@@ -384,6 +421,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_bs_100",
         name: "100 + 5 Gold",
+        group: "Gold",
         prices: { MMK: 4200, USD: 93, THB: 3200, SGD: 125 },
         stock: null,
         minQuantity: 1,
@@ -392,6 +430,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_bs_300",
         name: "300 + 20 Gold",
+        group: "Gold",
         prices: { MMK: 12400, USD: 275, THB: 9500, SGD: 375 },
         stock: null,
         minQuantity: 1,
@@ -400,6 +439,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_bs_1000",
         name: "1000 + 100 Gold",
+        group: "Gold",
         prices: { MMK: 41200, USD: 915, THB: 31500, SGD: 1240 },
         stock: null,
         minQuantity: 1,
@@ -438,6 +478,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mc_86",
         name: "86 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 6450, USD: 143, THB: 4950, SGD: 195 },
         stock: null,
         minQuantity: 1,
@@ -446,6 +487,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mc_172",
         name: "172 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 12800, USD: 284, THB: 9800, SGD: 385 },
         stock: null,
         minQuantity: 1,
@@ -454,6 +496,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_mc_weekly",
         name: "Weekly Card",
+        group: "Passes & Memberships",
         prices: { MMK: 8000, USD: 178, THB: 6100, SGD: 240 },
         stock: null,
         minQuantity: 1,
@@ -485,6 +528,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_ff_100",
         name: "100 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 4400, USD: 98, THB: 3400, SGD: 134 },
         stock: null,
         minQuantity: 1,
@@ -493,6 +537,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_ff_310",
         name: "310 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 13200, USD: 293, THB: 10100, SGD: 395 },
         stock: null,
         minQuantity: 1,
@@ -501,6 +546,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_ff_520",
         name: "520 Diamonds",
+        group: "Diamonds",
         prices: { MMK: 21800, USD: 484, THB: 16700, SGD: 655 },
         stock: null,
         minQuantity: 1,
@@ -532,6 +578,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_tg_3m",
         name: "3 Months Premium",
+        group: "Packages",
         prices: { MMK: 56500, USD: 1255, THB: 43200, SGD: 1690 },
         stock: null,
         minQuantity: 1,
@@ -540,6 +587,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_tg_6m",
         name: "6 Months Premium",
+        group: "Packages",
         prices: { MMK: 75500, USD: 1675, THB: 57800, SGD: 2260 },
         stock: null,
         minQuantity: 1,
@@ -548,6 +596,7 @@ const PREVIEW_FIXTURES: readonly PreviewProductFixture[] = [
       {
         id: "off_tg_12m",
         name: "12 Months Premium",
+        group: "Packages",
         prices: { MMK: 132000, USD: 2930, THB: 101000, SGD: 3950 },
         stock: null,
         minQuantity: 1,
@@ -569,6 +618,7 @@ function mapFixtureToDetail(
     .map((offer) => ({
       id: offer.id,
       name: offer.name,
+      group: offer.group,
       price: toMoney(offer.prices[currency], currency),
       stock: offer.stock,
       minQuantity: offer.minQuantity,

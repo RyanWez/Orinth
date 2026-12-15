@@ -20,6 +20,7 @@ import {
   type UpsertExchangeRateBody,
 } from "@orinth/types";
 import { NotFoundError, ValidationError } from "../errors";
+import { resolveOfferGroup } from "../utils/offer-group";
 import type {
   CatalogOfferRecord,
   CatalogProductWithOffers,
@@ -42,6 +43,7 @@ interface EffectiveExchangeRate {
 }
 
 function mapAdminOfferToDto(offer: CatalogOfferRecord): AdminOfferDto {
+  const displayName = offer.customName ?? offer.name;
   return {
     id: offer.id,
     productId: offer.productId,
@@ -49,7 +51,9 @@ function mapAdminOfferToDto(offer: CatalogOfferRecord): AdminOfferDto {
     externalOfferId: offer.externalOfferId,
     name: offer.name,
     customName: offer.customName,
-    displayName: offer.customName ?? offer.name,
+    displayName,
+    groupName: offer.groupName,
+    resolvedGroup: resolveOfferGroup(displayName, offer.groupName),
     supplierCostUsd4: offer.supplierCostUsd4,
     marginBpsOverride: offer.marginBpsOverride,
     fixedSellingPriceMinor: offer.fixedSellingPriceMinor,
@@ -163,11 +167,14 @@ export class CatalogService {
           supplierDefaultMarginBps: supplierMargin,
         });
 
+        const offerName = offer.customName ?? offer.name;
+
         return {
           sortOrder: offer.sortOrder,
           dto: {
             id: offer.id,
-            name: offer.customName ?? offer.name,
+            name: offerName,
+            group: resolveOfferGroup(offerName, offer.groupName),
             price: resolved.price,
             stock: offer.stock,
             minQuantity: offer.minQuantity,

@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Loader2, Pencil, Search, Star } from "lucide-react";
-import { motion } from "motion/react";
+import { LayoutGroup, motion } from "motion/react";
 import {
   Badge,
   Button,
@@ -36,6 +36,17 @@ export function CatalogManager() {
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const deferredPublishFilter = useDeferredValue(publishFilter);
+  const deferredSupplierFilter = useDeferredValue(supplierFilter);
+  const deferredTypeFilter = useDeferredValue(typeFilter);
+
+  const isFiltering =
+    deferredSearchQuery !== searchQuery ||
+    deferredPublishFilter !== publishFilter ||
+    deferredSupplierFilter !== supplierFilter ||
+    deferredTypeFilter !== typeFilter;
+
   const mmkRate = exchangeRates.find((r) => r.quoteCurrency === "MMK");
   const mmkRateScaled4 = mmkRate?.rateScaled4 ?? 45_000_000;
   const mmkRoundingStep = mmkRate?.roundingStepMinor ?? 50;
@@ -54,13 +65,46 @@ export function CatalogManager() {
     };
   }, [products]);
 
+  const minPriceByProductId = useMemo(() => {
+    const priceMap = new Map<string, number | null>();
+    for (const item of products) {
+      const supplierMargin = supplierMarginMap.get(item.primarySupplierCode) ?? 500;
+      let minMinor: number | null = null;
+
+      for (const offer of item.offers ?? []) {
+        if (!offer.isPublished || !offer.supplierActive) continue;
+        const resolved = resolveOfferPricePreview({
+          costUsd4: offer.supplierCostUsd4,
+          targetCurrency: "MMK",
+          exchangeRateScaled4: mmkRateScaled4,
+          roundingStepMinor: mmkRoundingStep,
+          fixedSellingPriceMinor: offer.fixedSellingPriceMinor,
+          fixedSellingCurrency: offer.fixedSellingCurrency,
+          offerMarginBpsOverride: offer.marginBpsOverride,
+          productDefaultMarginBps: item.defaultMarginBps,
+          supplierDefaultMarginBps: supplierMargin,
+        });
+        if (minMinor === null || resolved.price.amountMinor < minMinor) {
+          minMinor = resolved.price.amountMinor;
+        }
+      }
+
+      priceMap.set(item.id, minMinor);
+    }
+    return priceMap;
+  }, [mmkRateScaled4, mmkRoundingStep, products, supplierMarginMap]);
+
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return products.filter((product) => {
-      if (publishFilter === "PUBLISHED" && !product.isPublished) return false;
-      if (publishFilter === "DRAFT" && product.isPublished) return false;
-      if (supplierFilter !== "ALL" && product.primarySupplierCode !== supplierFilter) return false;
-      if (typeFilter !== "ALL" && product.productType !== typeFilter) return false;
+      if (deferredPublishFilter === "PUBLISHED" && !product.isPublished) return false;
+      if (deferredPublishFilter === "DRAFT" && product.isPublished) return false;
+      if (
+        deferredSupplierFilter !== "ALL" &&
+        product.primarySupplierCode !== deferredSupplierFilter
+      )
+        return false;
+      if (deferredTypeFilter !== "ALL" && product.productType !== deferredTypeFilter) return false;
       if (q) {
         const haystack =
           `${product.displayName} ${product.name} ${product.brand} ${product.externalCategoryId} ${product.slug}`.toLowerCase();
@@ -68,29 +112,42 @@ export function CatalogManager() {
       }
       return true;
     });
-  }, [products, publishFilter, searchQuery, supplierFilter, typeFilter]);
+  }, [
+    deferredPublishFilter,
+    deferredSearchQuery,
+    deferredSupplierFilter,
+    deferredTypeFilter,
+    products,
+  ]);
 
   const editingProduct = useMemo(
     () => products.find((product) => product.id === editingProductId) ?? null,
     [editingProductId, products],
   );
 
-  const handleTogglePublish = async (product: AdminProductDto) => {
-    setTogglingId(product.id);
-    const nextPublished = !product.isPublished;
-    try {
-      await updateProduct(product.id, { isPublished: nextPublished });
-      toast.success(
-        nextPublished
-          ? `${product.displayName} is now published on storefront.`
-          : `${product.displayName} moved to Draft.`,
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to update product visibility.");
-    } finally {
-      setTogglingId(null);
-    }
-  };
+  const handleTogglePublish = useCallback(
+    async (product: AdminProductDto) => {
+      setTogglingId(product.id);
+      const nextPublished = !product.isPublished;
+      try {
+        await updateProduct(product.id, { isPublished: nextPublished });
+        toast.success(
+          nextPublished
+            ? `${product.displayName} is now published on storefront.`
+            : `${product.displayName} moved to Draft.`,
+        );
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Failed to update product visibility.",
+        );
+      } finally {
+        setTogglingId(null);
+      }
+    },
+    [toast, updateProduct],
+  );
+
+  const getProductRowId = useCallback((row: AdminProductDto) => row.id, []);
 
   const columns = useMemo<ColumnDef<AdminProductDto>[]>(
     () => [
@@ -144,26 +201,7 @@ export function CatalogManager() {
         header: "Offers & Starting Price",
         cell: ({ row }) => {
           const item = row.original;
-          const activeOffers = (item.offers ?? []).filter((o) => o.isPublished && o.supplierActive);
-          const supplierMargin = supplierMarginMap.get(item.primarySupplierCode) ?? 500;
-          let minMinor: number | null = null;
-
-          for (const offer of activeOffers) {
-            const resolved = resolveOfferPricePreview({
-              costUsd4: offer.supplierCostUsd4,
-              targetCurrency: "MMK",
-              exchangeRateScaled4: mmkRateScaled4,
-              roundingStepMinor: mmkRoundingStep,
-              fixedSellingPriceMinor: offer.fixedSellingPriceMinor,
-              fixedSellingCurrency: offer.fixedSellingCurrency,
-              offerMarginBpsOverride: offer.marginBpsOverride,
-              productDefaultMarginBps: item.defaultMarginBps,
-              supplierDefaultMarginBps: supplierMargin,
-            });
-            if (minMinor === null || resolved.price.amountMinor < minMinor) {
-              minMinor = resolved.price.amountMinor;
-            }
-          }
+          const minMinor = minPriceByProductId.get(item.id) ?? null;
 
           return (
             <div className="space-y-0.5">
@@ -219,8 +257,7 @@ export function CatalogManager() {
         ),
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mmkRateScaled4, mmkRoundingStep, supplierMarginMap, togglingId],
+    [handleTogglePublish, minPriceByProductId, togglingId],
   );
 
   return (
@@ -242,46 +279,48 @@ export function CatalogManager() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Filter by visibility"
-            className="border-border bg-secondary inline-flex rounded-full border p-0.5"
-          >
-            {(["ALL", "PUBLISHED", "DRAFT"] as const).map((status) => {
-              const active = publishFilter === status;
-              return (
-                <button
-                  key={status}
-                  id={`filter-visibility-${status.toLowerCase()}`}
-                  type="button"
-                  onClick={() => setPublishFilter(status)}
-                  className={cn(
-                    "relative cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors",
-                    active
-                      ? "text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="catalog-visibility-pill"
-                      transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                      className="bg-primary absolute inset-0 rounded-full shadow-xs"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center gap-1.5">
-                    <span>
-                      {status === "ALL" ? "All" : status === "PUBLISHED" ? "Published" : "Draft"}
+          <LayoutGroup id="catalog-visibility-filter">
+            <div
+              role="group"
+              aria-label="Filter by visibility"
+              className="border-border bg-secondary inline-flex rounded-full border p-0.5"
+            >
+              {(["ALL", "PUBLISHED", "DRAFT"] as const).map((status) => {
+                const active = publishFilter === status;
+                return (
+                  <button
+                    key={status}
+                    id={`filter-visibility-${status.toLowerCase()}`}
+                    type="button"
+                    onClick={() => setPublishFilter(status)}
+                    className={cn(
+                      "relative cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                      active
+                        ? "text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="catalog-visibility-pill"
+                        transition={{ type: "spring", stiffness: 360, damping: 32, mass: 0.8 }}
+                        className="bg-primary absolute inset-0 rounded-full shadow-xs"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      <span>
+                        {status === "ALL" ? "All" : status === "PUBLISHED" ? "Published" : "Draft"}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-80">
+                        {countsByStatus[status]}
+                      </span>
                     </span>
-                    <span className="font-mono text-[10px] opacity-80">
-                      {countsByStatus[status]}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
 
           <Select value={supplierFilter} onValueChange={setSupplierFilter}>
             <SelectTrigger
@@ -322,12 +361,15 @@ export function CatalogManager() {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={filteredProducts}
-        pageSize={50}
-        emptyMessage="No catalog products match your current filters."
-      />
+      <div className={cn("transition-opacity duration-150", isFiltering && "opacity-80")}>
+        <DataTable
+          columns={columns}
+          data={filteredProducts}
+          pageSize={25}
+          getRowId={getProductRowId}
+          emptyMessage="No catalog products match your current filters."
+        />
+      </div>
 
       <ProductEditorDialog product={editingProduct} onClose={() => setEditingProductId(null)} />
     </div>

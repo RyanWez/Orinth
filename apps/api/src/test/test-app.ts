@@ -336,6 +336,7 @@ export class InMemoryCatalogRepo implements CatalogRepository {
           externalOfferId: offer.externalOfferId,
           name: offer.name,
           customName: null,
+          groupName: null,
           supplierCostUsd4: offer.costUsd4,
           marginBpsOverride: null,
           fixedSellingPriceMinor: null,
@@ -482,6 +483,7 @@ export class InMemoryCatalogRepo implements CatalogRepository {
     const updated: CatalogOfferRecord = {
       ...existing,
       ...(patch.customName !== undefined ? { customName: patch.customName } : {}),
+      ...(patch.groupName !== undefined ? { groupName: patch.groupName } : {}),
       ...(patch.marginBpsOverride !== undefined
         ? { marginBpsOverride: patch.marginBpsOverride }
         : {}),

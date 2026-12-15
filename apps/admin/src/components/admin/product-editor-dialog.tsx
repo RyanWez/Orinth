@@ -37,6 +37,7 @@ export interface ProductEditorDialogProps {
 interface OfferDraftRow {
   fixedMmkInput: string;
   marginPercentInput: string;
+  groupNameInput: string;
 }
 
 function OfferRowEditor({
@@ -66,6 +67,7 @@ function OfferRowEditor({
       fixedSellingPriceMinor: number | null;
       fixedSellingCurrency: CurrencyCode | null;
       marginBpsOverride: number | null;
+      groupName: string | null;
     },
   ) => Promise<void>;
 }) {
@@ -75,16 +77,20 @@ function OfferRowEditor({
       : "";
   const initialMarginPercent =
     offer.marginBpsOverride !== null ? formatBpsToPercent(offer.marginBpsOverride) : "";
+  const initialGroupName = offer.groupName ?? "";
 
   const [draft, setDraft] = useState<OfferDraftRow>(() => ({
     fixedMmkInput: initialFixedMmk,
     marginPercentInput: initialMarginPercent,
+    groupNameInput: initialGroupName,
   }));
   const [saving, setSaving] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
 
-  const hasDirtyPricing =
-    draft.fixedMmkInput !== initialFixedMmk || draft.marginPercentInput !== initialMarginPercent;
+  const hasDirtyChanges =
+    draft.fixedMmkInput !== initialFixedMmk ||
+    draft.marginPercentInput !== initialMarginPercent ||
+    draft.groupNameInput.trim() !== initialGroupName;
 
   const parsedFixedMmk = (() => {
     const trimmed = draft.fixedMmkInput.trim();
@@ -123,12 +129,19 @@ function OfferRowEditor({
       return;
     }
 
+    const trimmedGroupName = draft.groupNameInput.trim();
+    if (trimmedGroupName.length > 80) {
+      setRowError("Group name must be 80 characters or fewer.");
+      return;
+    }
+
     setSaving(true);
     try {
       await onSaveOffer(offer.id, {
         fixedSellingPriceMinor: parsedFixedMmk,
         fixedSellingCurrency: parsedFixedMmk !== null ? "MMK" : null,
         marginBpsOverride: parsedMarginBps,
+        groupName: trimmedGroupName ? trimmedGroupName : null,
       });
     } catch (error) {
       setRowError(error instanceof Error ? error.message : "Failed to save offer.");
@@ -154,11 +167,27 @@ function OfferRowEditor({
         />
       </td>
       <td className="px-3 py-3">
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           <p className="text-foreground text-xs font-semibold">{offer.displayName}</p>
           <p className="text-muted-foreground font-mono text-[11px]">{offer.externalOfferId}</p>
+          <Badge
+            variant={offer.groupName ? "default" : "secondary"}
+            className="font-sans text-[10px] font-medium"
+          >
+            {offer.resolvedGroup}
+            {offer.groupName ? " · Custom" : ""}
+          </Badge>
           {rowError && <p className="text-destructive text-[11px]">{rowError}</p>}
         </div>
+      </td>
+      <td className="px-3 py-3">
+        <Input
+          aria-label={`Package group override for ${offer.displayName}`}
+          placeholder={offer.resolvedGroup}
+          value={draft.groupNameInput}
+          onChange={(e) => setDraft((prev) => ({ ...prev, groupNameInput: e.target.value }))}
+          className="h-8 w-44 text-xs"
+        />
       </td>
       <td className="px-3 py-3 font-mono text-xs tabular-nums">
         {formatUsd4(offer.supplierCostUsd4)}
@@ -219,7 +248,7 @@ function OfferRowEditor({
         <Button
           type="button"
           size="sm"
-          variant={hasDirtyPricing ? "default" : "outline"}
+          variant={hasDirtyChanges ? "default" : "outline"}
           disabled={saving || togglingVisibility}
           onClick={() => void handleSave()}
           className="h-8 px-2.5 text-xs"
@@ -348,7 +377,8 @@ function ProductEditorContent({
       if (offerVisibilityFilter === "ACTIVE" && !offer.isPublished) return false;
       if (offerVisibilityFilter === "PAUSED" && offer.isPublished) return false;
       if (q) {
-        const hay = `${offer.displayName} ${offer.name} ${offer.externalOfferId}`.toLowerCase();
+        const hay =
+          `${offer.displayName} ${offer.name} ${offer.externalOfferId} ${offer.resolvedGroup}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -894,7 +924,7 @@ function ProductEditorContent({
                     id="offer-search-input"
                     value={offerSearch}
                     onChange={(e) => setOfferSearch(e.target.value)}
-                    placeholder="Search packages..."
+                    placeholder="Search packages or groups..."
                     className="h-8 pl-8 text-xs"
                   />
                 </div>
@@ -1005,7 +1035,7 @@ function ProductEditorContent({
           )}
 
           <div className="border-border max-h-[360px] overflow-auto overscroll-contain rounded-xl border">
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[880px] text-left text-xs">
               <thead className="bg-muted/95 border-border text-muted-foreground sticky top-0 z-10 border-b uppercase backdrop-blur-xs">
                 <tr>
                   <th className="w-10 px-3 py-2.5 text-center">
@@ -1019,6 +1049,7 @@ function ProductEditorContent({
                     />
                   </th>
                   <th className="px-3 py-2.5 font-semibold">Offer</th>
+                  <th className="px-3 py-2.5 font-semibold">Group</th>
                   <th className="px-3 py-2.5 font-semibold">Cost (USD)</th>
                   <th className="px-3 py-2.5 font-semibold">Live MMK</th>
                   <th className="px-3 py-2.5 font-semibold">Fixed MMK</th>
@@ -1031,7 +1062,7 @@ function ProductEditorContent({
                 {filteredOffers.length > 0 ? (
                   filteredOffers.map((offer) => (
                     <OfferRowEditor
-                      key={`${offer.id}-${offer.fixedSellingPriceMinor ?? "auto"}-${offer.marginBpsOverride ?? "inherit"}-${offer.isPublished}`}
+                      key={`${offer.id}-${offer.groupName ?? "auto"}-${offer.fixedSellingPriceMinor ?? "auto"}-${offer.marginBpsOverride ?? "inherit"}-${offer.isPublished}`}
                       offer={offer}
                       selected={selectedOfferIds.has(offer.id)}
                       togglingVisibility={togglingOfferId === offer.id}
@@ -1043,13 +1074,13 @@ function ProductEditorContent({
                       mmkRoundingStep={mmkRoundingStep}
                       onSaveOffer={async (offerId, patch) => {
                         await updateOffer(offerId, patch);
-                        toast.success(`Saved offer pricing for ${offer.displayName}.`);
+                        toast.success(`Saved offer settings for ${offer.displayName}.`);
                       }}
                     />
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={8} className="text-muted-foreground px-4 py-8 text-center">
+                    <td colSpan={9} className="text-muted-foreground px-4 py-8 text-center">
                       {allOffers.length > 0
                         ? "No offers match your current filter."
                         : 'No offers synced yet for this game. Click "Sync Category Offers" to fetch packages in 1 API call.'}
