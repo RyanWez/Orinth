@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { serve } from "@hono/node-server";
+import Redis from "ioredis";
 import { createAuth } from "@orinth/auth/server";
 import { parseApiEnv } from "@orinth/config";
 import {
@@ -7,15 +8,23 @@ import {
   CatalogSyncService,
   createMediaStorage,
   DrizzleCatalogRepository,
+  DrizzleOrderRepository,
+  DrizzleWalletRepository,
   MediaService,
+  OrderService,
+  WalletService,
 } from "@orinth/core";
 import { createDb } from "@orinth/db";
 import { createSupplierRegistry } from "@orinth/suppliers";
+import type { PaymentAccountInfo } from "@orinth/types";
 import { createApp } from "./app";
+import { BullMqFulfillmentScheduler } from "./lib/fulfillment-scheduler";
 
 async function main() {
   const env = parseApiEnv(process.env);
   const { db, pool } = createDb(env.DATABASE_URL);
+  const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const scheduler = new BullMqFulfillmentScheduler(redis);
 
   const auth = createAuth({
     db,
@@ -56,6 +65,9 @@ async function main() {
   });
 
   const catalogRepo = new DrizzleCatalogRepository(db);
+  const orderRepo = new DrizzleOrderRepository(db);
+  const walletRepo = new DrizzleWalletRepository(db);
+
   const catalogSyncService = new CatalogSyncService({
     repo: catalogRepo,
     suppliers,
@@ -68,6 +80,31 @@ async function main() {
     defaultCurrency: env.DEFAULT_SELLING_CURRENCY,
     defaultMarginBps: env.DEFAULT_MARGIN_BPS,
   });
+  const walletService = new WalletService({ repo: walletRepo });
+
+  const paymentAccounts: PaymentAccountInfo[] = [
+    {
+      method: "KPAY",
+      accountName: env.KPAY_ACCOUNT_NAME,
+      accountNumber: env.KPAY_ACCOUNT_NUMBER,
+      note: "Transfer exact MMK total and upload your KBZPay screenshot.",
+    },
+    {
+      method: "WAVEPAY",
+      accountName: env.WAVEPAY_ACCOUNT_NAME,
+      accountNumber: env.WAVEPAY_ACCOUNT_NUMBER,
+      note: "Transfer exact MMK total and upload your WavePay screenshot.",
+    },
+  ];
+
+  const orderService = new OrderService({
+    orderRepo,
+    catalogRepo,
+    walletService,
+    scheduler,
+    paymentAccounts,
+    defaultMarginBps: env.DEFAULT_MARGIN_BPS,
+  });
 
   const app = createApp({
     db,
@@ -77,6 +114,8 @@ async function main() {
     catalogService,
     catalogSyncService,
     mediaService,
+    orderService,
+    walletService,
   });
 
   const server = serve(
@@ -95,6 +134,8 @@ async function main() {
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
     });
+    await scheduler.close();
+    await redis.quit();
     await pool.end();
     process.exit(0);
   };

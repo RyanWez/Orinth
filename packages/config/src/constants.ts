@@ -8,6 +8,7 @@ export const DEFAULT_PORTS = {
 
 export const QUEUE_NAMES = {
   ORDER_FULFILLMENT: "order-fulfillment",
+  FULFILLMENT_POLL: "fulfillment-poll",
   NOTIFICATIONS: "notifications",
   SUPPLIER_SYNC: "supplier-sync",
 } as const;

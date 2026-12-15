@@ -22,8 +22,10 @@
     "@orinth/db": "workspace:*",
     "@orinth/suppliers": "workspace:*",
     "@orinth/types": "workspace:*",
+    "bullmq": "^6.7.14",
     "dotenv": "^18.0.10",
     "hono": "^5.0.3",
+    "ioredis": "^6.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

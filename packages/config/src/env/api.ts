@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseEnv } from "./parse";
+import { paymentEnvShape } from "./payment";
 import { refineStorageEnv, storageEnvShape } from "./storage";
 import { supplierEnvSchema } from "./supplier";
 
@@ -27,6 +28,7 @@ export const apiEnvSchema = z
     TELEGRAM_WEBHOOK_SECRET: z.string().min(1).optional(),
     ...supplierEnvSchema.shape,
     ...storageEnvShape,
+    ...paymentEnvShape,
   })
   .superRefine(refineStorageEnv);
 

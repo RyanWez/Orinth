@@ -1,17 +1,22 @@
 import type {
+  AdjustWalletBody,
   AdminOfferDto,
+  AdminOrderDto,
   AdminProductDto,
   ApiResponse,
   ExchangeRateDto,
+  ListAdminOrdersQuery,
   ListAdminProductsQuery,
   MediaUploadResponseDto,
   PaginatedResponse,
+  ReviewPaymentSubmissionBody,
   SupplierSummaryDto,
   SupplierSyncRunDto,
   TriggerSupplierSyncBody,
   UpdateAdminOfferBody,
   UpdateAdminProductBody,
   UpsertExchangeRateBody,
+  WalletSummaryDto,
 } from "@orinth/types";
 import { adminEnv } from "./env";
 
@@ -214,5 +219,50 @@ export async function uploadAdminMedia(
   return requestJson<MediaUploadResponseDto>("/api/v1/admin/media/upload", {
     method: "POST",
     body: formData,
+  });
+}
+
+export async function fetchAdminOrders(
+  query: Partial<ListAdminOrdersQuery> = {},
+): Promise<PaginatedResponse<AdminOrderDto>> {
+  const params = new URLSearchParams();
+  params.set("page", String(query.page ?? 1));
+  params.set("pageSize", String(query.pageSize ?? 50));
+  if (query.q) params.set("q", query.q);
+  if (query.status) params.set("status", query.status);
+  if (query.paymentMethod) params.set("paymentMethod", query.paymentMethod);
+  if (query.paymentReviewStatus) params.set("paymentReviewStatus", query.paymentReviewStatus);
+
+  return requestJson<PaginatedResponse<AdminOrderDto>>(`/api/v1/admin/orders?${params.toString()}`);
+}
+
+export async function reviewAdminOrderPayment(
+  orderId: string,
+  body: ReviewPaymentSubmissionBody,
+): Promise<AdminOrderDto> {
+  return requestJson<AdminOrderDto>(
+    `/api/v1/admin/orders/${encodeURIComponent(orderId)}/payment-review`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export async function retryAdminOrderFulfillment(orderId: string): Promise<AdminOrderDto> {
+  return requestJson<AdminOrderDto>(
+    `/api/v1/admin/orders/${encodeURIComponent(orderId)}/retry-fulfillment`,
+    {
+      method: "POST",
+    },
+  );
+}
+
+export async function adjustAdminWallet(body: AdjustWalletBody): Promise<WalletSummaryDto> {
+  return requestJson<WalletSummaryDto>("/api/v1/admin/wallet/adjust", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }

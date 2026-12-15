@@ -25,3 +25,12 @@ export const SyncSupplierCatalogJobSchema = z.object({
   autoPublishNew: z.boolean().default(false),
 });
 export type SyncSupplierCatalogJob = z.infer<typeof SyncSupplierCatalogJobSchema>;
+
+export const PollFulfillmentStatusJobSchema = z.object({
+  orderId: z.string().min(1),
+  fulfillmentId: z.string().min(1),
+  supplierCode: z.string().min(1),
+  supplierOrderId: z.string().min(1),
+  pollAttempt: z.number().int().nonnegative().default(0),
+});
+export type PollFulfillmentStatusJob = z.infer<typeof PollFulfillmentStatusJobSchema>;

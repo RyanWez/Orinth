@@ -3,19 +3,25 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  AdjustWalletBody,
   AdminOfferDto,
+  AdminOrderDto,
   AdminProductDto,
   ExchangeRateDto,
   MediaUploadResponseDto,
+  ReviewPaymentSubmissionBody,
   SupplierSummaryDto,
   SupplierSyncRunDto,
   TriggerSupplierSyncBody,
   UpdateAdminOfferBody,
   UpdateAdminProductBody,
   UpsertExchangeRateBody,
+  WalletSummaryDto,
 } from "@orinth/types";
 import {
   AdminApiError,
+  adjustAdminWallet,
+  fetchAdminOrders,
   fetchAdminProducts,
   fetchAdminSuppliers,
   fetchExchangeRates,
@@ -24,12 +30,15 @@ import {
   isAdminNetworkError,
   patchAdminOffer,
   patchAdminProduct,
+  retryAdminOrderFulfillment,
+  reviewAdminOrderPayment,
   triggerSupplierSync,
   uploadAdminMedia,
   upsertExchangeRate,
 } from "@/lib/admin-api";
 import {
   createInitialPreviewExchangeRates,
+  createInitialPreviewOrders,
   createInitialPreviewProducts,
   createInitialPreviewSuppliers,
   createInitialPreviewSyncRuns,
@@ -55,6 +64,8 @@ interface AdminWorkspaceContextValue {
   syncRuns: SupplierSyncRunDto[];
   products: AdminProductDto[];
   exchangeRates: ExchangeRateDto[];
+  orders: AdminOrderDto[];
+  pendingSlipCount: number;
   selectedSyncSupplierCode: string;
   setSelectedSyncSupplierCode: (code: string) => void;
   refreshWorkspace: (checkHealth?: boolean) => Promise<void>;
@@ -66,6 +77,9 @@ interface AdminWorkspaceContextValue {
   updateOffer: (id: string, patch: UpdateAdminOfferBody) => Promise<AdminOfferDto>;
   saveExchangeRate: (body: UpsertExchangeRateBody) => Promise<ExchangeRateDto>;
   uploadCustomCover: (file: File) => Promise<MediaUploadResponseDto>;
+  reviewPayment: (orderId: string, body: ReviewPaymentSubmissionBody) => Promise<AdminOrderDto>;
+  retryFulfillment: (orderId: string) => Promise<AdminOrderDto>;
+  adjustWallet: (body: AdjustWalletBody) => Promise<WalletSummaryDto>;
   signOut: () => Promise<void>;
 }
 
@@ -75,6 +89,7 @@ interface LiveSnapshot {
   suppliers: SupplierSummaryDto[];
   products: AdminProductDto[];
   exchangeRates: ExchangeRateDto[];
+  orders: AdminOrderDto[];
 }
 
 export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
@@ -96,19 +111,22 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
   const [previewRates, setPreviewRates] = useState<ExchangeRateDto[]>(
     createInitialPreviewExchangeRates,
   );
+  const [previewOrders, setPreviewOrders] = useState<AdminOrderDto[]>(createInitialPreviewOrders);
 
   const liveQuery = useQuery<LiveSnapshot, AdminApiError>({
     queryKey: ["admin", "workspace", checkHealthFlag],
     queryFn: async () => {
-      const [suppliers, productsPage, exchangeRates] = await Promise.all([
+      const [suppliers, productsPage, exchangeRates, ordersPage] = await Promise.all([
         fetchAdminSuppliers(checkHealthFlag),
         fetchAdminProducts({ page: 1, pageSize: 100 }),
         fetchExchangeRates(),
+        fetchAdminOrders({ page: 1, pageSize: 50 }),
       ]);
       return {
         suppliers,
         products: productsPage.items,
         exchangeRates,
+        orders: ordersPage.items,
       };
     },
     retry: false,
@@ -181,6 +199,18 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     }
     return previewRates;
   }, [liveQuery.data, liveQuery.isSuccess, previewRates]);
+
+  const orders = useMemo(() => {
+    if (liveQuery.isSuccess) {
+      return liveQuery.data.orders;
+    }
+    return previewOrders;
+  }, [liveQuery.data, liveQuery.isSuccess, previewOrders]);
+
+  const pendingSlipCount = useMemo(
+    () => orders.filter((order) => order.paymentSubmission?.status === "PENDING_REVIEW").length,
+    [orders],
+  );
 
   const syncRuns = useMemo(() => {
     if (liveQuery.isSuccess && syncRunsQuery.isSuccess) {
@@ -438,6 +468,157 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     [isPreview],
   );
 
+  const reviewPayment = useCallback(
+    async (orderId: string, body: ReviewPaymentSubmissionBody): Promise<AdminOrderDto> => {
+      if (isPreview) {
+        const existing = previewOrders.find((item) => item.id === orderId);
+        if (!existing) {
+          throw new Error(`Order ${orderId} was not found in preview workspace.`);
+        }
+        if (!existing.paymentSubmission) {
+          throw new Error(`Order ${existing.orderNumber} has no payment slip to review.`);
+        }
+        const nowIso = new Date().toISOString();
+        const reviewerId = sessionUser?.id ?? "admin_preview";
+        const approved = body.decision === "APPROVE";
+
+        const updatedOrder: AdminOrderDto = {
+          ...existing,
+          status: approved ? "COMPLETED" : "CANCELLED",
+          paidAt: approved ? (existing.paidAt ?? nowIso) : existing.paidAt,
+          completedAt: approved ? nowIso : existing.completedAt,
+          updatedAt: nowIso,
+          paymentSubmission: {
+            ...existing.paymentSubmission,
+            status: approved ? "APPROVED" : "REJECTED",
+            reviewedBy: reviewerId,
+            reviewNote:
+              body.reviewNote ?? (approved ? null : "Payment slip rejected in Preview Mode"),
+            reviewedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          fulfillment: approved
+            ? {
+                id: existing.fulfillment?.id ?? `ful_preview_${orderId}`,
+                status: "DELIVERED",
+                supplierCode: existing.supplierCode,
+                idempotencyKey: existing.fulfillment?.idempotencyKey ?? `fulfill_${orderId}_1`,
+                supplierOrderId:
+                  existing.fulfillment?.supplierOrderId ??
+                  `mock-${existing.orderNumber.toLowerCase()}`,
+                attemptCount: (existing.fulfillment?.attemptCount ?? 0) + 1,
+                failCode: null,
+                failureReason: null,
+                deliveredPayload: existing.fulfillment?.deliveredPayload ?? {
+                  status: "DELIVERED",
+                  note: "Approved and delivered in Preview Mode",
+                },
+                rawPayload: existing.fulfillment?.rawPayload ?? null,
+                submittedAt: existing.fulfillment?.submittedAt ?? nowIso,
+                lastPolledAt: nowIso,
+                completedAt: nowIso,
+                updatedAt: nowIso,
+              }
+            : existing.fulfillment,
+        };
+
+        setPreviewOrders((prev) => prev.map((item) => (item.id === orderId ? updatedOrder : item)));
+        return updatedOrder;
+      }
+
+      const updated = await reviewAdminOrderPayment(orderId, body);
+      await queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] });
+      return updated;
+    },
+    [isPreview, previewOrders, queryClient, sessionUser],
+  );
+
+  const retryFulfillment = useCallback(
+    async (orderId: string): Promise<AdminOrderDto> => {
+      if (isPreview) {
+        const existing = previewOrders.find((item) => item.id === orderId);
+        if (!existing) {
+          throw new Error(`Order ${orderId} was not found in preview workspace.`);
+        }
+        const nowIso = new Date().toISOString();
+        const updatedOrder: AdminOrderDto = {
+          ...existing,
+          status: "COMPLETED",
+          paidAt: existing.paidAt ?? nowIso,
+          completedAt: nowIso,
+          updatedAt: nowIso,
+          fulfillment: {
+            id: existing.fulfillment?.id ?? `ful_preview_${orderId}`,
+            status: "DELIVERED",
+            supplierCode: existing.supplierCode,
+            idempotencyKey: existing.fulfillment?.idempotencyKey ?? `fulfill_${orderId}_retry`,
+            supplierOrderId:
+              existing.fulfillment?.supplierOrderId ?? `mock-${existing.orderNumber.toLowerCase()}`,
+            attemptCount: (existing.fulfillment?.attemptCount ?? 0) + 1,
+            failCode: null,
+            failureReason: null,
+            deliveredPayload: {
+              status: "DELIVERED",
+              note: "Retried and delivered in Preview Mode",
+            },
+            rawPayload: null,
+            submittedAt: existing.fulfillment?.submittedAt ?? nowIso,
+            lastPolledAt: nowIso,
+            completedAt: nowIso,
+            updatedAt: nowIso,
+          },
+        };
+
+        setPreviewOrders((prev) => prev.map((item) => (item.id === orderId ? updatedOrder : item)));
+        return updatedOrder;
+      }
+
+      const updated = await retryAdminOrderFulfillment(orderId);
+      await queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] });
+      return updated;
+    },
+    [isPreview, previewOrders, queryClient],
+  );
+
+  const adjustWallet = useCallback(
+    async (body: AdjustWalletBody): Promise<WalletSummaryDto> => {
+      if (isPreview) {
+        const nowIso = new Date().toISOString();
+        const nextBalance = Math.max(0, body.amountMinor);
+        const walletId = `wal_preview_${body.userId}`;
+        return {
+          account: {
+            id: walletId,
+            userId: body.userId,
+            currency: body.currency,
+            balanceMinor: nextBalance,
+            updatedAt: nowIso,
+          },
+          entries: [
+            {
+              id: `wled_preview_${Date.now()}`,
+              walletAccountId: walletId,
+              orderId: null,
+              type: body.type,
+              amountMinor: body.amountMinor,
+              balanceAfterMinor: nextBalance,
+              currency: body.currency,
+              referenceId: `admin:${body.referenceId}`,
+              note: body.note ?? null,
+              createdBy: sessionUser?.id ?? "admin_preview",
+              createdAt: nowIso,
+            },
+          ],
+        };
+      }
+
+      const summary = await adjustAdminWallet(body);
+      await queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] });
+      return summary;
+    },
+    [isPreview, queryClient, sessionUser],
+  );
+
   const signOut = useCallback(async () => {
     if (!isPreview) {
       await authClient.signOut();
@@ -454,6 +635,8 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     syncRuns,
     products,
     exchangeRates,
+    orders,
+    pendingSlipCount,
     selectedSyncSupplierCode,
     setSelectedSyncSupplierCode,
     refreshWorkspace,
@@ -462,6 +645,9 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     updateOffer,
     saveExchangeRate,
     uploadCustomCover,
+    reviewPayment,
+    retryFulfillment,
+    adjustWallet,
     signOut,
   };
 

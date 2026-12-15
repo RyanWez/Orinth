@@ -59,11 +59,9 @@ const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     id: "nav-orders",
-    href: "#orders",
+    href: "/orders",
     label: "Orders & Slips",
     icon: ShoppingBag,
-    disabled: true,
-    badgeText: "Step B",
   },
 ];
 
@@ -76,7 +74,8 @@ export interface AdminShellProps {
 
 export function AdminShell({ title, description, actions, children }: AdminShellProps) {
   const pathname = usePathname();
-  const { mode, isPreview, sessionUser, refreshWorkspace, signOut } = useAdminWorkspace();
+  const { mode, isPreview, sessionUser, pendingSlipCount, refreshWorkspace, signOut } =
+    useAdminWorkspace();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const renderNavLinks = (onNavigate?: () => void) => (
@@ -84,6 +83,10 @@ export function AdminShell({ title, description, actions, children }: AdminShell
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
         const isActive = !item.disabled && pathname === item.href;
+        const dynamicBadge =
+          item.href === "/orders" && pendingSlipCount > 0
+            ? String(pendingSlipCount)
+            : item.badgeText;
 
         if (item.disabled) {
           return (
@@ -96,9 +99,9 @@ export function AdminShell({ title, description, actions, children }: AdminShell
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
                 <span>{item.label}</span>
               </span>
-              {item.badgeText && (
+              {dynamicBadge && (
                 <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                  {item.badgeText}
+                  {dynamicBadge}
                 </Badge>
               )}
             </div>
@@ -122,6 +125,17 @@ export function AdminShell({ title, description, actions, children }: AdminShell
               <Icon className="size-4 shrink-0" aria-hidden="true" />
               <span>{item.label}</span>
             </span>
+            {dynamicBadge && (
+              <Badge
+                variant={isActive ? "secondary" : "outline"}
+                className={cn(
+                  "font-mono text-[10px]",
+                  !isActive && "bg-coral-soft text-coral-foreground border-transparent",
+                )}
+              >
+                {dynamicBadge}
+              </Badge>
+            )}
           </Link>
         );
       })}

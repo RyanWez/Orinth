@@ -8,6 +8,13 @@
       "when": 1797290144602,
       "tag": "0000_nice_vertigo",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797301841638,
+      "tag": "0001_nice_blur",
+      "breakpoints": true
     }
   ]
 }

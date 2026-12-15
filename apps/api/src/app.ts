@@ -15,6 +15,8 @@ import {
   type CatalogService,
   type CatalogSyncService,
   type MediaService,
+  type OrderService,
+  type WalletService,
 } from "@orinth/core";
 import type { Database } from "@orinth/db";
 import type { ApiErrorResponse, ApiSuccessResponse } from "@orinth/types";
@@ -31,6 +33,8 @@ export interface CreateAppOptions {
   catalogService: CatalogService;
   catalogSyncService: CatalogSyncService;
   mediaService?: MediaService;
+  orderService?: OrderService;
+  walletService?: WalletService;
   sessionResolver?: SessionResolver;
 }
 
@@ -79,6 +83,8 @@ export function createApp(options: CreateAppOptions) {
       catalogService: options.catalogService,
       catalogSyncService: options.catalogSyncService,
       mediaService: options.mediaService,
+      orderService: options.orderService,
+      walletService: options.walletService,
       sessionResolver,
     }),
   );

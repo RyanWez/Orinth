@@ -1,10 +1,10 @@
 import { Worker } from "bullmq";
 import type Redis from "ioredis";
 import { QUEUE_NAMES } from "@orinth/config";
-import type { CatalogSyncService } from "@orinth/core";
-import type { SupplierRegistry } from "@orinth/suppliers";
+import type { CatalogSyncService, FulfillmentService } from "@orinth/core";
 import {
   FulfillOrderJobSchema,
+  PollFulfillmentStatusJobSchema,
   SendNotificationJobSchema,
   SyncSupplierCatalogJobSchema,
 } from "@orinth/types";
@@ -12,7 +12,7 @@ import {
 export interface StartWorkersOptions {
   connection: Redis;
   concurrency: number;
-  suppliers: SupplierRegistry;
+  fulfillmentService: FulfillmentService;
   catalogSyncService: CatalogSyncService;
 }
 
@@ -21,9 +21,24 @@ export function startWorkers(options: StartWorkersOptions): Worker[] {
     QUEUE_NAMES.ORDER_FULFILLMENT,
     async (job) => {
       const payload = FulfillOrderJobSchema.parse(job.data);
-      const adapter = options.suppliers.get(payload.supplierCode);
+      await options.fulfillmentService.processFulfillmentJob(payload);
       console.log(
-        `[worker:${QUEUE_NAMES.ORDER_FULFILLMENT}] Job ${job.id ?? "unknown"} validated for order ${payload.orderId} via ${adapter.code}`,
+        `[worker:${QUEUE_NAMES.ORDER_FULFILLMENT}] Job ${job.id ?? "unknown"} processed for order ${payload.orderId}`,
+      );
+    },
+    {
+      connection: options.connection,
+      concurrency: options.concurrency,
+    },
+  );
+
+  const pollWorker = new Worker(
+    QUEUE_NAMES.FULFILLMENT_POLL,
+    async (job) => {
+      const payload = PollFulfillmentStatusJobSchema.parse(job.data);
+      await options.fulfillmentService.pollFulfillmentStatus(payload);
+      console.log(
+        `[worker:${QUEUE_NAMES.FULFILLMENT_POLL}] Job ${job.id ?? "unknown"} polled order ${payload.orderId} (attempt=${payload.pollAttempt})`,
       );
     },
     {
@@ -67,7 +82,7 @@ export function startWorkers(options: StartWorkersOptions): Worker[] {
     },
   );
 
-  const workers = [fulfillmentWorker, notificationWorker, supplierSyncWorker];
+  const workers = [fulfillmentWorker, pollWorker, notificationWorker, supplierSyncWorker];
   for (const worker of workers) {
     worker.on("failed", (job, error) => {
       console.error(`[worker:${worker.name}] Job ${job?.id ?? "unknown"} failed:`, error);

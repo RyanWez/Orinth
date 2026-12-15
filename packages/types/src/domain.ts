@@ -66,3 +66,17 @@ export type SyncRunStatus = z.infer<typeof SyncRunStatusSchema>;
 
 export const SyncTriggerSourceSchema = z.enum(["SCHEDULE", "ADMIN", "CLI"]);
 export type SyncTriggerSource = z.infer<typeof SyncTriggerSourceSchema>;
+
+export const PaymentMethodSchema = z.enum(["KPAY", "WAVEPAY", "WALLET"]);
+export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+
+export const PaymentSubmissionStatusSchema = z.enum(["PENDING_REVIEW", "APPROVED", "REJECTED"]);
+export type PaymentSubmissionStatus = z.infer<typeof PaymentSubmissionStatusSchema>;
+
+export const WalletLedgerTypeSchema = z.enum([
+  "TOPUP_CREDIT",
+  "ORDER_DEBIT",
+  "ORDER_REFUND",
+  "ADMIN_ADJUSTMENT",
+]);
+export type WalletLedgerType = z.infer<typeof WalletLedgerTypeSchema>;

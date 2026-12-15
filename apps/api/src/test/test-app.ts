@@ -4,34 +4,59 @@ import {
   assertSafeMediaKey,
   CatalogService,
   CatalogSyncService,
+  ConflictError,
   isSafeMediaKey,
   MediaService,
+  OrderService,
+  ValidationError,
+  WalletService,
+  type ApplyLedgerMutationInput,
+  type ApplyLedgerMutationResult,
   type CatalogOfferRecord,
   type CatalogProductRecord,
   type CatalogProductWithOffers,
   type CatalogRepository,
+  type CreateOrderInput,
   type CreateSyncRunInput,
   type ExchangeRateRecord,
   type FinishSyncRunInput,
+  type FulfillmentJobScheduler,
   type MediaStorageProvider,
+  type OrderFulfillmentRecord,
+  type OrderRecord,
+  type OrderRepository,
+  type OrderWithDetails,
   type PaginatedCatalogResult,
+  type PaginatedOrdersResult,
+  type PaymentSubmissionRecord,
   type PutObjectInput,
   type PutObjectResult,
+  type ReviewPaymentSubmissionInput,
   type StoredObject,
   type SupplierRecord,
   type SupplierSyncRunRecord,
+  type UpdateFulfillmentPatch,
+  type UpdateOrderPatch,
   type UpsertExchangeRateInput,
+  type UpsertPaymentSubmissionInput,
   type UpsertSupplierInput,
   type UpsertSyncedOfferItem,
   type UpsertSyncedOffersResult,
   type UpsertSyncedProductInput,
+  type WalletAccountRecord,
+  type WalletLedgerEntryRecord,
+  type WalletRepository,
 } from "@orinth/core";
 import type { Database } from "@orinth/db";
 import { MockSupplierAdapter, SupplierRegistry } from "@orinth/suppliers";
 import type {
   CurrencyCode,
+  FulfillOrderJob,
+  ListAdminOrdersQuery,
   ListAdminProductsQuery,
   ListPublicProductsQuery,
+  PaymentAccountInfo,
+  PollFulfillmentStatusJob,
   UpdateAdminOfferBody,
   UpdateAdminProductBody,
 } from "@orinth/types";
@@ -458,8 +483,364 @@ export class InMemoryCatalogRepo implements CatalogRepository {
   }
 }
 
+export class InMemoryWalletRepo implements WalletRepository {
+  public readonly accounts = new Map<string, WalletAccountRecord>();
+  public readonly entries = new Map<string, WalletLedgerEntryRecord>();
+
+  private accountKey(userId: string, currency: CurrencyCode): string {
+    return `${userId}:${currency}`;
+  }
+
+  async getOrCreateAccount(userId: string, currency: CurrencyCode): Promise<WalletAccountRecord> {
+    const key = this.accountKey(userId, currency);
+    const existing = this.accounts.get(key);
+    if (existing) return existing;
+    const now = new Date();
+    const created: WalletAccountRecord = {
+      id: randomUUID(),
+      userId,
+      currency,
+      balanceMinor: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.accounts.set(key, created);
+    return created;
+  }
+
+  async listLedgerEntries(walletAccountId: string, limit = 50): Promise<WalletLedgerEntryRecord[]> {
+    return Array.from(this.entries.values())
+      .filter((entry) => entry.walletAccountId === walletAccountId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit);
+  }
+
+  async applyLedgerMutation(input: ApplyLedgerMutationInput): Promise<ApplyLedgerMutationResult> {
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor === 0) {
+      throw new ValidationError("Wallet ledger mutation amountMinor must be a non-zero integer");
+    }
+
+    const existing = Array.from(this.entries.values()).find(
+      (entry) => entry.referenceId === input.referenceId,
+    );
+    if (existing) {
+      const account = Array.from(this.accounts.values()).find(
+        (acc) => acc.id === existing.walletAccountId,
+      )!;
+      return { account, entry: existing, alreadyApplied: true };
+    }
+
+    const account = await this.getOrCreateAccount(input.userId, input.currency);
+    const nextBalance = account.balanceMinor + input.amountMinor;
+    if (nextBalance < 0) {
+      throw new ConflictError("Insufficient wallet balance");
+    }
+
+    const now = new Date();
+    const updatedAccount: WalletAccountRecord = {
+      ...account,
+      balanceMinor: nextBalance,
+      updatedAt: now,
+    };
+    this.accounts.set(this.accountKey(input.userId, input.currency), updatedAccount);
+
+    const entry: WalletLedgerEntryRecord = {
+      id: randomUUID(),
+      walletAccountId: updatedAccount.id,
+      orderId: input.orderId ?? null,
+      type: input.type,
+      amountMinor: input.amountMinor,
+      balanceAfterMinor: updatedAccount.balanceMinor,
+      currency: input.currency,
+      referenceId: input.referenceId,
+      note: input.note ?? null,
+      createdBy: input.createdBy ?? null,
+      createdAt: now,
+    };
+    this.entries.set(entry.id, entry);
+    return { account: updatedAccount, entry, alreadyApplied: false };
+  }
+}
+
+export class InMemoryOrderRepo implements OrderRepository {
+  public readonly orders = new Map<string, OrderRecord>();
+  public readonly submissions = new Map<string, PaymentSubmissionRecord>();
+  public readonly fulfillments = new Map<string, OrderFulfillmentRecord>();
+
+  private attach(order: OrderRecord): OrderWithDetails {
+    return {
+      order,
+      paymentSubmission: this.submissions.get(order.id) ?? null,
+      fulfillment: this.fulfillments.get(order.id) ?? null,
+    };
+  }
+
+  async createOrder(input: CreateOrderInput): Promise<OrderWithDetails> {
+    const now = new Date();
+    const record: OrderRecord = {
+      id: randomUUID(),
+      orderNumber: input.orderNumber,
+      trackingToken: input.trackingToken,
+      idempotencyKey: input.idempotencyKey,
+      userId: input.userId ?? null,
+      productId: input.productId,
+      offerId: input.offerId,
+      supplierCode: input.supplierCode,
+      productName: input.productName,
+      productSlug: input.productSlug,
+      productType: input.productType,
+      externalCategoryId: input.externalCategoryId,
+      offerName: input.offerName,
+      externalOfferId: input.externalOfferId,
+      quantity: input.quantity,
+      currency: input.currency,
+      unitPriceMinor: input.unitPriceMinor,
+      totalPriceMinor: input.totalPriceMinor,
+      supplierUnitCostUsd4: input.supplierUnitCostUsd4,
+      targetAccount: input.targetAccount,
+      customerNote: input.customerNote ?? null,
+      contactPhone: input.contactPhone ?? null,
+      paymentMethod: input.paymentMethod,
+      channel: input.channel,
+      status: input.status,
+      paidAt: null,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.orders.set(record.id, record);
+    return this.attach(record);
+  }
+
+  async getOrderById(id: string): Promise<OrderWithDetails | null> {
+    const order = this.orders.get(id);
+    return order ? this.attach(order) : null;
+  }
+
+  async getOrderByNumber(orderNumber: string): Promise<OrderWithDetails | null> {
+    const order = Array.from(this.orders.values()).find((o) => o.orderNumber === orderNumber);
+    return order ? this.attach(order) : null;
+  }
+
+  async getOrderByIdempotencyKey(idempotencyKey: string): Promise<OrderWithDetails | null> {
+    const order = Array.from(this.orders.values()).find((o) => o.idempotencyKey === idempotencyKey);
+    return order ? this.attach(order) : null;
+  }
+
+  async getOrderByIdOrNumber(idOrNumber: string): Promise<OrderWithDetails | null> {
+    const byId = this.orders.get(idOrNumber);
+    if (byId) return this.attach(byId);
+    return this.getOrderByNumber(idOrNumber);
+  }
+
+  async listUserOrders(userId: string, limit = 50): Promise<OrderWithDetails[]> {
+    return Array.from(this.orders.values())
+      .filter((o) => o.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit)
+      .map((o) => this.attach(o));
+  }
+
+  async listAdminOrders(query: ListAdminOrdersQuery): Promise<PaginatedOrdersResult> {
+    const q = query.q?.toLowerCase();
+    const filtered = Array.from(this.orders.values())
+      .filter((order) => {
+        if (query.status && order.status !== query.status) return false;
+        if (query.paymentMethod && order.paymentMethod !== query.paymentMethod) return false;
+        if (query.paymentReviewStatus) {
+          const sub = this.submissions.get(order.id);
+          if (!sub || sub.status !== query.paymentReviewStatus) return false;
+        }
+        if (q) {
+          const hay =
+            `${order.orderNumber} ${order.productName} ${order.offerName} ${order.contactPhone ?? ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+    const start = (query.page - 1) * query.pageSize;
+    return {
+      items: filtered.slice(start, start + query.pageSize).map((o) => this.attach(o)),
+      total: filtered.length,
+    };
+  }
+
+  async upsertPaymentSubmission(input: UpsertPaymentSubmissionInput): Promise<OrderWithDetails> {
+    const now = new Date();
+    const existing = this.submissions.get(input.orderId);
+    const next: PaymentSubmissionRecord = {
+      id: existing?.id ?? randomUUID(),
+      orderId: input.orderId,
+      paymentMethod: input.paymentMethod,
+      status: "PENDING_REVIEW",
+      currency: input.currency,
+      amountMinor: input.amountMinor,
+      transactionRef: input.transactionRef,
+      senderName: input.senderName,
+      senderPhone: input.senderPhone ?? null,
+      slipImageUrl: input.slipImageUrl,
+      note: input.note ?? null,
+      reviewedBy: null,
+      reviewNote: null,
+      reviewedAt: null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.submissions.set(input.orderId, next);
+    return this.attach(this.orders.get(input.orderId)!);
+  }
+
+  async reviewPaymentSubmission(
+    orderId: string,
+    input: ReviewPaymentSubmissionInput,
+  ): Promise<OrderWithDetails> {
+    const sub = this.submissions.get(orderId)!;
+    this.submissions.set(orderId, {
+      ...sub,
+      status: input.decision === "APPROVE" ? "APPROVED" : "REJECTED",
+      reviewedBy: input.reviewedBy,
+      reviewNote: input.reviewNote ?? null,
+      reviewedAt: input.reviewedAt,
+      updatedAt: input.reviewedAt,
+    });
+
+    if (input.decision === "APPROVE") {
+      return this.markOrderPaidAndQueueFulfillment(orderId, input.reviewedAt);
+    }
+
+    return this.attach(this.orders.get(orderId)!);
+  }
+
+  async markOrderPaidAndQueueFulfillment(orderId: string, paidAt: Date): Promise<OrderWithDetails> {
+    const order = this.orders.get(orderId)!;
+    this.orders.set(orderId, { ...order, status: "PAID", paidAt, updatedAt: paidAt });
+
+    if (!this.fulfillments.has(orderId)) {
+      this.fulfillments.set(orderId, {
+        id: randomUUID(),
+        orderId,
+        supplierCode: order.supplierCode,
+        idempotencyKey: `fulfill:${orderId}`,
+        supplierOrderId: null,
+        status: "QUEUED",
+        attemptCount: 0,
+        failCode: null,
+        failureReason: null,
+        deliveredPayload: null,
+        rawPayload: null,
+        submittedAt: null,
+        lastPolledAt: null,
+        completedAt: null,
+        createdAt: paidAt,
+        updatedAt: paidAt,
+      });
+    }
+
+    return this.attach(this.orders.get(orderId)!);
+  }
+
+  async cancelOrder(orderId: string): Promise<OrderWithDetails | null> {
+    const order = this.orders.get(orderId);
+    if (!order) return null;
+    const updated: OrderRecord = { ...order, status: "CANCELLED", updatedAt: new Date() };
+    this.orders.set(orderId, updated);
+    return this.attach(updated);
+  }
+
+  async getFulfillmentByOrderId(orderId: string): Promise<OrderFulfillmentRecord | null> {
+    return this.fulfillments.get(orderId) ?? null;
+  }
+
+  async getFulfillmentById(id: string): Promise<OrderFulfillmentRecord | null> {
+    return Array.from(this.fulfillments.values()).find((f) => f.id === id) ?? null;
+  }
+
+  async resetFulfillmentForRetry(orderId: string): Promise<OrderWithDetails> {
+    const now = new Date();
+    const ful = this.fulfillments.get(orderId)!;
+    this.fulfillments.set(orderId, {
+      ...ful,
+      status: "QUEUED",
+      failCode: null,
+      failureReason: null,
+      updatedAt: now,
+    });
+    const order = this.orders.get(orderId)!;
+    this.orders.set(orderId, { ...order, status: "PAID", updatedAt: now });
+    return this.attach(this.orders.get(orderId)!);
+  }
+
+  async updateFulfillmentAndOrder(
+    fulfillmentId: string,
+    fulfillmentPatch: UpdateFulfillmentPatch,
+    orderPatch?: UpdateOrderPatch,
+  ): Promise<OrderWithDetails> {
+    const now = new Date();
+    const ful = Array.from(this.fulfillments.values()).find((f) => f.id === fulfillmentId)!;
+    const updatedFul: OrderFulfillmentRecord = {
+      ...ful,
+      ...(fulfillmentPatch.supplierOrderId !== undefined
+        ? { supplierOrderId: fulfillmentPatch.supplierOrderId }
+        : {}),
+      ...(fulfillmentPatch.status !== undefined ? { status: fulfillmentPatch.status } : {}),
+      ...(fulfillmentPatch.attemptCount !== undefined
+        ? { attemptCount: fulfillmentPatch.attemptCount }
+        : {}),
+      ...(fulfillmentPatch.failCode !== undefined ? { failCode: fulfillmentPatch.failCode } : {}),
+      ...(fulfillmentPatch.failureReason !== undefined
+        ? { failureReason: fulfillmentPatch.failureReason }
+        : {}),
+      ...(fulfillmentPatch.deliveredPayload !== undefined
+        ? { deliveredPayload: fulfillmentPatch.deliveredPayload }
+        : {}),
+      ...(fulfillmentPatch.rawPayload !== undefined
+        ? { rawPayload: fulfillmentPatch.rawPayload }
+        : {}),
+      ...(fulfillmentPatch.submittedAt !== undefined
+        ? { submittedAt: fulfillmentPatch.submittedAt }
+        : {}),
+      ...(fulfillmentPatch.lastPolledAt !== undefined
+        ? { lastPolledAt: fulfillmentPatch.lastPolledAt }
+        : {}),
+      ...(fulfillmentPatch.completedAt !== undefined
+        ? { completedAt: fulfillmentPatch.completedAt }
+        : {}),
+      updatedAt: now,
+    };
+    this.fulfillments.set(ful.orderId, updatedFul);
+    const order = this.orders.get(ful.orderId)!;
+    if (orderPatch) {
+      this.orders.set(ful.orderId, {
+        ...order,
+        ...(orderPatch.status !== undefined ? { status: orderPatch.status } : {}),
+        ...(orderPatch.completedAt !== undefined ? { completedAt: orderPatch.completedAt } : {}),
+        updatedAt: now,
+      });
+    }
+    return this.attach(this.orders.get(ful.orderId)!);
+  }
+}
+
+export class InMemoryFulfillmentScheduler implements FulfillmentJobScheduler {
+  public readonly enqueuedFulfillments: FulfillOrderJob[] = [];
+  public readonly enqueuedPolls: Array<{ job: PollFulfillmentStatusJob; delayMs: number }> = [];
+
+  async enqueueFulfillment(job: FulfillOrderJob): Promise<void> {
+    this.enqueuedFulfillments.push(job);
+  }
+
+  async enqueueStatusPoll(job: PollFulfillmentStatusJob, delayMs: number): Promise<void> {
+    this.enqueuedPolls.push({ job, delayMs });
+  }
+}
+
 export function createTestApp(options: { sessionUser?: AuthSessionUser | null } = {}) {
   const repo = new InMemoryCatalogRepo();
+  const orderRepo = new InMemoryOrderRepo();
+  const walletRepo = new InMemoryWalletRepo();
+  const scheduler = new InMemoryFulfillmentScheduler();
   const suppliers = new SupplierRegistry().register(new MockSupplierAdapter());
   const mediaStorage = new InMemoryMediaStorage("http://localhost:4000/media");
   const mediaService = new MediaService({
@@ -478,13 +859,35 @@ export function createTestApp(options: { sessionUser?: AuthSessionUser | null } 
     defaultCurrency: "MMK",
     defaultMarginBps: 500,
   });
+  const walletService = new WalletService({ repo: walletRepo });
+  const paymentAccounts: PaymentAccountInfo[] = [
+    {
+      method: "KPAY",
+      accountName: "Orinth Digital",
+      accountNumber: "09-790-000-111",
+    },
+    {
+      method: "WAVEPAY",
+      accountName: "Orinth Digital",
+      accountNumber: "09-790-000-222",
+    },
+  ];
+  const orderService = new OrderService({
+    orderRepo,
+    catalogRepo: repo,
+    walletService,
+    scheduler,
+    paymentAccounts,
+    defaultMarginBps: 500,
+  });
 
   const sessionResolver: SessionResolver = async (headers) => {
     const testRole = headers.get("x-test-role");
+    const testUserId = headers.get("x-test-user-id")?.trim() || "user_test";
     if (testRole === "ADMIN" || testRole === "STAFF" || testRole === "CUSTOMER") {
       return {
-        id: "user_test",
-        email: "test@orinth.example",
+        id: testUserId,
+        email: `${testUserId}@orinth.example`,
         name: "Test User",
         role: testRole,
       };
@@ -506,8 +909,22 @@ export function createTestApp(options: { sessionUser?: AuthSessionUser | null } 
     catalogService,
     catalogSyncService,
     mediaService,
+    orderService,
+    walletService,
     sessionResolver,
   });
 
-  return { app, repo, catalogService, catalogSyncService, mediaService, mediaStorage };
+  return {
+    app,
+    repo,
+    orderRepo,
+    walletRepo,
+    scheduler,
+    catalogService,
+    catalogSyncService,
+    mediaService,
+    mediaStorage,
+    orderService,
+    walletService,
+  };
 }

@@ -1,22 +1,25 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
-  CheckCircle2,
   Info,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Wallet,
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Button, Input, Skeleton } from "@orinth/ui";
-import type { ProductInputField } from "@orinth/types";
+import { Button, Input, Skeleton, cn } from "@orinth/ui";
+import type { PaymentMethod, ProductInputField } from "@orinth/types";
 import { fetchPublicProductBySlug } from "@/lib/catalog-api";
 import { formatMoney } from "@/lib/money";
+import { createOrder, fetchCustomerWallet } from "@/lib/order-api";
 import { useStorefrontCurrency } from "@/providers/currency-provider";
 import { BrandArtwork } from "./brand-artwork";
 import { Navbar } from "./navbar";
@@ -26,16 +29,52 @@ export interface GameDetailViewProps {
   slug: string;
 }
 
+const PAYMENT_METHODS: ReadonlyArray<{
+  method: PaymentMethod;
+  title: string;
+  subtitle: string;
+  icon: typeof Smartphone;
+}> = [
+  {
+    method: "KPAY",
+    title: "KBZPay (KPay)",
+    subtitle: "Transfer & upload slip",
+    icon: Smartphone,
+  },
+  {
+    method: "WAVEPAY",
+    title: "WavePay",
+    subtitle: "WaveMoney transfer + slip",
+    icon: Smartphone,
+  },
+  {
+    method: "WALLET",
+    title: "Orinth Wallet",
+    subtitle: "Instant wallet balance",
+    icon: Wallet,
+  },
+];
+
 export function GameDetailView({ slug }: GameDetailViewProps) {
+  const router = useRouter();
   const { currency } = useStorefrontCurrency();
+
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod>("KPAY");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [checkoutReadyBanner, setCheckoutReadyBanner] = useState(false);
+  const [contactPhone, setContactPhone] = useState("");
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ["public-product-detail", slug, currency],
     queryFn: () => fetchPublicProductBySlug(slug, currency),
+  });
+
+  const walletQuery = useQuery({
+    queryKey: ["customer-wallet", currency],
+    queryFn: () => fetchCustomerWallet(currency),
   });
 
   const product = detailQuery.data?.data ?? null;
@@ -54,7 +93,7 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
 
   const handleFieldChange = (key: string, value: string) => {
     setFieldValues((prev) => ({ ...prev, [key]: value }));
-    setCheckoutReadyBanner(false);
+    setOrderError(null);
     if (fieldErrors[key]) {
       setFieldErrors((prev) => {
         const next = { ...prev };
@@ -64,25 +103,65 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
     }
   };
 
-  const handleContinue = () => {
+  const handlePlaceOrder = async () => {
     if (!product || !activeOffer) return;
+    setOrderError(null);
 
     const nextErrors: Record<string, string> = {};
+    const targetAccount: Record<string, string> = {};
+
     for (const field of product.inputFields) {
       const value = resolveFieldValue(field).trim();
       if (field.required && value.length === 0) {
         nextErrors[field.key] = `${field.label} is required`;
+      } else if (value.length > 0) {
+        targetAccount[field.key] = value;
       }
     }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
-      setCheckoutReadyBanner(false);
       return;
     }
 
     setFieldErrors({});
-    setCheckoutReadyBanner(true);
+    setSubmittingOrder(true);
+    try {
+      const idempotencyKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `ord_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
+
+      const result = await createOrder(
+        {
+          offerId: activeOffer.id,
+          quantity: 1,
+          currency,
+          paymentMethod: selectedPaymentMethod,
+          targetAccount,
+          contactPhone: contactPhone.trim() ? contactPhone.trim() : undefined,
+          channel: "WEB",
+          idempotencyKey,
+        },
+        {
+          productName: product.name,
+          productSlug: product.slug,
+          productType: product.productType,
+          offer: activeOffer,
+        },
+      );
+
+      const tokenQuery = result.data.trackingToken
+        ? `?token=${encodeURIComponent(result.data.trackingToken)}`
+        : "";
+      router.push(`/orders/${encodeURIComponent(result.data.orderNumber)}${tokenQuery}`);
+    } catch (error) {
+      setOrderError(
+        error instanceof Error ? error.message : "Could not place order. Please try again.",
+      );
+    } finally {
+      setSubmittingOrder(false);
+    }
   };
 
   return (
@@ -129,7 +208,7 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
           </div>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">
-            {/* Left Column: Header + Account Form + Package Grid */}
+            {/* Left Column: Header + Account Form + Package Grid + Payment Method */}
             <div className="flex flex-col gap-6">
               {/* Game Header Card */}
               <motion.section
@@ -249,6 +328,22 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                       </div>
                     );
                   })}
+
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <label
+                      htmlFor="checkout-contact-phone"
+                      className="text-foreground text-xs font-semibold"
+                    >
+                      Contact Phone (Optional)
+                    </label>
+                    <Input
+                      id="checkout-contact-phone"
+                      type="tel"
+                      value={contactPhone}
+                      onChange={(event) => setContactPhone(event.target.value)}
+                      placeholder="09-XXX-XXX-XXX (for order updates)"
+                    />
+                  </div>
                 </div>
               </section>
 
@@ -276,11 +371,81 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                       selected={activeOffer?.id === offer.id}
                       onSelect={(id) => {
                         setSelectedOfferId(id);
-                        setCheckoutReadyBanner(false);
+                        setOrderError(null);
                       }}
                       popular={index === 1 || (offers.length === 1 && index === 0)}
                     />
                   ))}
+                </div>
+              </section>
+
+              {/* Step 3: Payment Method */}
+              <section className="border-border bg-card rounded-2xl border p-5 shadow-xs">
+                <div className="mb-4 flex items-center gap-2.5">
+                  <span className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-full font-mono text-xs font-bold">
+                    3
+                  </span>
+                  <div>
+                    <h2 className="text-card-foreground text-base font-bold">
+                      Choose Payment Method
+                    </h2>
+                    <p className="text-muted-foreground text-xs">
+                      Transfer via KPay / WavePay and upload your slip, or pay immediately via
+                      Orinth Wallet.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {PAYMENT_METHODS.map((pm) => {
+                    const Icon = pm.icon;
+                    const walletBalanceText =
+                      pm.method === "WALLET" && walletQuery.data?.data
+                        ? `Balance: ${formatMoney({
+                            amountMinor: walletQuery.data.data.account.balanceMinor,
+                            currency: walletQuery.data.data.account.currency,
+                          })}`
+                        : pm.method === "WALLET" && walletQuery.data?.unauthenticated
+                          ? "Sign-in required"
+                          : pm.subtitle;
+
+                    return (
+                      <label
+                        key={pm.method}
+                        htmlFor={`payment-method-${pm.method.toLowerCase()}`}
+                        className="orinth-choice-card bg-card flex cursor-pointer items-start gap-3 rounded-xl p-3.5"
+                      >
+                        <input
+                          id={`payment-method-${pm.method.toLowerCase()}`}
+                          type="radio"
+                          name="paymentMethod"
+                          value={pm.method}
+                          checked={selectedPaymentMethod === pm.method}
+                          onChange={() => {
+                            setSelectedPaymentMethod(pm.method);
+                            setOrderError(null);
+                          }}
+                          className="sr-only"
+                        />
+                        <span
+                          className={cn(
+                            "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                            selectedPaymentMethod === pm.method
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-secondary text-muted-foreground",
+                          )}
+                        >
+                          <Icon className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-foreground text-sm font-bold">{pm.title}</p>
+                          <p className="text-muted-foreground mt-0.5 text-xs">
+                            {walletBalanceText}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               </section>
             </div>
@@ -319,6 +484,13 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                     {activeOffer?.name ?? "None selected"}
                   </span>
                 </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground text-xs">Payment</span>
+                  <span className="text-foreground font-mono text-xs font-semibold">
+                    {selectedPaymentMethod}
+                  </span>
+                </div>
               </div>
 
               <div className="flex items-baseline justify-between px-1">
@@ -337,35 +509,35 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                 </AnimatePresence>
               </div>
 
+              {orderError && (
+                <div
+                  role="alert"
+                  className="border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{orderError}</span>
+                </div>
+              )}
+
               <Button
+                id="checkout-place-order-btn"
                 size="lg"
-                onClick={handleContinue}
-                disabled={!activeOffer}
+                onClick={() => void handlePlaceOrder()}
+                disabled={!activeOffer || submittingOrder}
                 className="h-12 w-full rounded-xl text-sm font-bold shadow-xs"
               >
                 <Sparkles className="size-4" aria-hidden="true" />
-                Continue to Payment
+                {submittingOrder
+                  ? "Creating Order..."
+                  : selectedPaymentMethod === "WALLET"
+                    ? "Pay with Wallet & Deliver"
+                    : "Place Order & Upload Slip"}
               </Button>
 
-              <AnimatePresence>
-                {checkoutReadyBanner && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                    className="bg-instant-soft text-instant-foreground flex items-start gap-2 rounded-xl p-3 text-xs leading-relaxed font-medium"
-                  >
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      Account &amp; package verified! Live payment checkout (KPay / WavePay /
-                      Wallet) wires in Phase 4.
-                    </span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
               <p className="text-muted-foreground text-center text-[11px]">
-                Instant automated delivery after payment confirmation.
+                {selectedPaymentMethod === "WALLET"
+                  ? "Instant automated delivery right after wallet debit."
+                  : "Receive KPay / WavePay transfer details on the next screen."}
               </p>
             </aside>
           </div>

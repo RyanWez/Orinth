@@ -8,3 +8,4 @@ export * from "./env/web";
 export * from "./env/admin";
 export * from "./env/db";
 export * from "./env/storage";
+export * from "./env/payment";
