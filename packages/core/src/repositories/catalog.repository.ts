@@ -10,6 +10,7 @@ import {
   notInArray,
   or,
   schema,
+  sql,
   type Database,
 } from "@orinth/db";
 import type {
@@ -201,6 +202,7 @@ export interface CatalogRepository {
   upsertExchangeRate(input: UpsertExchangeRateInput): Promise<ExchangeRateRecord>;
 
   upsertSyncedProduct(input: UpsertSyncedProductInput): Promise<CatalogProductRecord>;
+  upsertSyncedProductsBatch(inputs: UpsertSyncedProductInput[]): Promise<number>;
   markMissingSupplierProductsInactive(
     supplierCode: string,
     activeExternalCategoryIds: string[],
@@ -222,6 +224,7 @@ export interface CatalogRepository {
     supplierCode: string,
     externalCategoryId: string,
   ): Promise<CatalogProductRecord | null>;
+  listProductsBySupplier(supplierCode: string): Promise<CatalogProductRecord[]>;
   listPublishedProductsBySupplier(supplierCode: string): Promise<CatalogProductRecord[]>;
   updateAdminProduct(
     id: string,
@@ -230,6 +233,11 @@ export interface CatalogRepository {
 
   getOfferById(id: string): Promise<CatalogOfferRecord | null>;
   updateAdminOffer(id: string, patch: UpdateAdminOfferBody): Promise<CatalogOfferRecord | null>;
+  bulkUpdateOfferVisibility(
+    productId: string,
+    isPublished: boolean,
+    offerIds?: string[],
+  ): Promise<CatalogProductWithOffers | null>;
 }
 
 function mapProductRow(row: typeof schema.catalogProduct.$inferSelect): CatalogProductRecord {
@@ -508,6 +516,118 @@ export class DrizzleCatalogRepository implements CatalogRepository {
     return mapProductRow(inserted!);
   }
 
+  async upsertSyncedProductsBatch(inputs: UpsertSyncedProductInput[]): Promise<number> {
+    if (inputs.length === 0) {
+      return 0;
+    }
+
+    // Deduplicate by (primarySupplierCode, externalCategoryId); last entry wins to prevent PostgreSQL ON CONFLICT double-hit error.
+    const dedupedMap = new Map<string, UpsertSyncedProductInput>();
+    for (const input of inputs) {
+      dedupedMap.set(`${input.primarySupplierCode}:${input.externalCategoryId}`, input);
+    }
+    const deduped = Array.from(dedupedMap.values());
+    const supplierCodes = Array.from(new Set(deduped.map((item) => item.primarySupplierCode)));
+
+    const existingRows = await this.db
+      .select({
+        primarySupplierCode: schema.catalogProduct.primarySupplierCode,
+        externalCategoryId: schema.catalogProduct.externalCategoryId,
+        slug: schema.catalogProduct.slug,
+      })
+      .from(schema.catalogProduct)
+      .where(inArray(schema.catalogProduct.primarySupplierCode, supplierCodes));
+
+    const existingSlugByKey = new Map<string, string>();
+    for (const row of existingRows) {
+      existingSlugByKey.set(`${row.primarySupplierCode}:${row.externalCategoryId}`, row.slug);
+    }
+
+    const hasNewProducts = deduped.some(
+      (item) => !existingSlugByKey.has(`${item.primarySupplierCode}:${item.externalCategoryId}`),
+    );
+    const usedSlugs = new Set<string>();
+    if (hasNewProducts) {
+      const slugRows = await this.db
+        .select({ slug: schema.catalogProduct.slug })
+        .from(schema.catalogProduct);
+      for (const row of slugRows) {
+        usedSlugs.add(row.slug);
+      }
+    }
+
+    const valuesToUpsert: (typeof schema.catalogProduct.$inferInsert)[] = deduped.map((input) => {
+      const key = `${input.primarySupplierCode}:${input.externalCategoryId}`;
+      const existingSlug = existingSlugByKey.get(key);
+      let resolvedSlug = existingSlug;
+      if (!resolvedSlug) {
+        const base = input.slug || slugify(input.externalCategoryId) || "game";
+        const candidates = [
+          base,
+          `${base}-${slugify(input.externalCategoryId)}`,
+          `${base}-${slugify(input.primarySupplierCode)}-${slugify(input.externalCategoryId)}`,
+        ];
+        resolvedSlug =
+          candidates.find((candidate) => !usedSlugs.has(candidate)) ??
+          `${base}-${randomUUID().slice(0, 8)}`;
+        usedSlugs.add(resolvedSlug);
+      }
+
+      return {
+        id: randomUUID(),
+        slug: resolvedSlug,
+        productType: input.productType,
+        brand: input.brand,
+        name: input.name,
+        region: input.region,
+        deliveryMode: input.deliveryMode,
+        note: input.note ?? null,
+        imageUrl: input.imageUrl ?? null,
+        inputFields: input.inputFields ?? [],
+        primarySupplierCode: input.primarySupplierCode,
+        externalCategoryId: input.externalCategoryId,
+        isPublished: input.isPublishedIfNew,
+        isFeatured: false,
+        supplierActive: true,
+        sortOrder: 0,
+        syncedAt: input.syncedAt,
+        createdAt: input.syncedAt,
+        updatedAt: input.syncedAt,
+      };
+    });
+
+    const BATCH_CHUNK_SIZE = 100;
+    await this.db.transaction(async (tx) => {
+      for (let i = 0; i < valuesToUpsert.length; i += BATCH_CHUNK_SIZE) {
+        const chunk = valuesToUpsert.slice(i, i + BATCH_CHUNK_SIZE);
+        await tx
+          .insert(schema.catalogProduct)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: [
+              schema.catalogProduct.primarySupplierCode,
+              schema.catalogProduct.externalCategoryId,
+            ],
+            set: {
+              // Preserves admin overrides: customName, customImageUrl, isPublished, isFeatured, defaultMarginBps, sortOrder, slug, inputFields.
+              productType: sql`excluded.product_type`,
+              brand: sql`excluded.brand`,
+              name: sql`excluded.name`,
+              region: sql`excluded.region`,
+              deliveryMode: sql`excluded.delivery_mode`,
+              note: sql`COALESCE(excluded.note, ${schema.catalogProduct.note})`,
+              imageUrl: sql`COALESCE(excluded.image_url, ${schema.catalogProduct.imageUrl})`,
+              supplierActive: true,
+              syncedAt: sql`excluded.synced_at`,
+              updatedAt: sql`excluded.updated_at`,
+            },
+          });
+      }
+    });
+
+    return deduped.length;
+  }
+
   async markMissingSupplierProductsInactive(
     supplierCode: string,
     activeExternalCategoryIds: string[],
@@ -541,27 +661,42 @@ export class DrizzleCatalogRepository implements CatalogRepository {
     offers: UpsertSyncedOfferItem[],
     syncedAt: Date,
   ): Promise<UpsertSyncedOffersResult> {
+    // Deduplicate by externalOfferId; last entry wins to prevent ON CONFLICT double-hit error.
+    const dedupedOffers = Array.from(
+      offers.reduce((map, offer) => {
+        map.set(offer.externalOfferId, offer);
+        return map;
+      }, new Map<string, UpsertSyncedOfferItem>()),
+    ).map(([, offer]) => offer);
+
+    const OFFER_CHUNK_SIZE = 100;
+
     return this.db.transaction(async (tx) => {
-      for (const offer of offers) {
+      const offerValues: (typeof schema.catalogOffer.$inferInsert)[] = dedupedOffers.map(
+        (offer) => ({
+          id: randomUUID(),
+          productId,
+          supplierCode,
+          externalOfferId: offer.externalOfferId,
+          name: offer.name,
+          supplierCostUsd4: offer.costUsd4,
+          stock: offer.stock,
+          minQuantity: offer.minQuantity,
+          maxQuantity: offer.maxQuantity,
+          isPublished: true,
+          supplierActive: true,
+          sortOrder: 0,
+          syncedAt,
+          createdAt: syncedAt,
+          updatedAt: syncedAt,
+        }),
+      );
+
+      for (let i = 0; i < offerValues.length; i += OFFER_CHUNK_SIZE) {
+        const chunk = offerValues.slice(i, i + OFFER_CHUNK_SIZE);
         await tx
           .insert(schema.catalogOffer)
-          .values({
-            id: randomUUID(),
-            productId,
-            supplierCode,
-            externalOfferId: offer.externalOfferId,
-            name: offer.name,
-            supplierCostUsd4: offer.costUsd4,
-            stock: offer.stock,
-            minQuantity: offer.minQuantity,
-            maxQuantity: offer.maxQuantity,
-            isPublished: true,
-            supplierActive: true,
-            sortOrder: 0,
-            syncedAt,
-            createdAt: syncedAt,
-            updatedAt: syncedAt,
-          })
+          .values(chunk)
           .onConflictDoUpdate({
             target: [
               schema.catalogOffer.productId,
@@ -570,19 +705,19 @@ export class DrizzleCatalogRepository implements CatalogRepository {
             ],
             set: {
               // Preserves admin overrides: customName, marginBpsOverride, fixedSellingPriceMinor, fixedSellingCurrency, isPublished, sortOrder.
-              name: offer.name,
-              supplierCostUsd4: offer.costUsd4,
-              stock: offer.stock,
-              minQuantity: offer.minQuantity,
-              maxQuantity: offer.maxQuantity,
+              name: sql`excluded.name`,
+              supplierCostUsd4: sql`excluded.supplier_cost_usd4`,
+              stock: sql`excluded.stock`,
+              minQuantity: sql`excluded.min_quantity`,
+              maxQuantity: sql`excluded.max_quantity`,
               supplierActive: true,
-              syncedAt,
-              updatedAt: syncedAt,
+              syncedAt: sql`excluded.synced_at`,
+              updatedAt: sql`excluded.updated_at`,
             },
           });
       }
 
-      const activeOfferIds = offers.map((offer) => offer.externalOfferId);
+      const activeOfferIds = dedupedOffers.map((offer) => offer.externalOfferId);
       const deactivateFilter =
         activeOfferIds.length > 0
           ? and(
@@ -607,7 +742,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         .returning({ id: schema.catalogOffer.id });
 
       return {
-        offersUpserted: offers.length,
+        offersUpserted: dedupedOffers.length,
         offersDeactivated: deactivated.length,
       };
     });
@@ -798,6 +933,15 @@ export class DrizzleCatalogRepository implements CatalogRepository {
     return row ? mapProductRow(row) : null;
   }
 
+  async listProductsBySupplier(supplierCode: string): Promise<CatalogProductRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(schema.catalogProduct)
+      .where(eq(schema.catalogProduct.primarySupplierCode, supplierCode));
+
+    return rows.map(mapProductRow);
+  }
+
   async listPublishedProductsBySupplier(supplierCode: string): Promise<CatalogProductRecord[]> {
     const rows = await this.db
       .select()
@@ -874,5 +1018,39 @@ export class DrizzleCatalogRepository implements CatalogRepository {
       .returning();
 
     return updated ? mapOfferRow(updated) : null;
+  }
+
+  async bulkUpdateOfferVisibility(
+    productId: string,
+    isPublished: boolean,
+    offerIds?: string[],
+  ): Promise<CatalogProductWithOffers | null> {
+    const [existingProduct] = await this.db
+      .select({ id: schema.catalogProduct.id })
+      .from(schema.catalogProduct)
+      .where(eq(schema.catalogProduct.id, productId))
+      .limit(1);
+
+    if (!existingProduct) {
+      return null;
+    }
+
+    const whereClause =
+      offerIds && offerIds.length > 0
+        ? and(
+            eq(schema.catalogOffer.productId, productId),
+            inArray(schema.catalogOffer.id, offerIds),
+          )
+        : eq(schema.catalogOffer.productId, productId);
+
+    await this.db
+      .update(schema.catalogOffer)
+      .set({
+        isPublished,
+        updatedAt: new Date(),
+      })
+      .where(whereClause);
+
+    return this.getProductById(productId);
   }
 }

@@ -54,6 +54,7 @@ export const PublicProductDetailDtoSchema = PublicProductSummaryDtoSchema.extend
 export type PublicProductDetailDto = z.infer<typeof PublicProductDetailDtoSchema>;
 
 export const ListAdminProductsQuerySchema = PaginationQuerySchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(500).default(50),
   q: z.string().trim().min(1).optional(),
   productType: ProductTypeSchema.optional(),
   supplierCode: z.string().trim().min(1).optional(),
@@ -155,6 +156,12 @@ export const UpdateAdminOfferBodySchema = z
   );
 export type UpdateAdminOfferBody = z.infer<typeof UpdateAdminOfferBodySchema>;
 
+export const BulkUpdateOfferVisibilityBodySchema = z.object({
+  isPublished: z.boolean(),
+  offerIds: z.array(z.string().min(1)).min(1).max(500).optional(),
+});
+export type BulkUpdateOfferVisibilityBody = z.infer<typeof BulkUpdateOfferVisibilityBodySchema>;
+
 export const TriggerSupplierSyncBodySchema = z
   .object({
     scope: SyncScopeSchema.default("BRANDS"),
@@ -238,3 +245,10 @@ export const MediaUploadResponseDtoSchema = z.object({
   size: z.number().int().nonnegative(),
 });
 export type MediaUploadResponseDto = z.infer<typeof MediaUploadResponseDtoSchema>;
+
+export const ImportRemoteMediaBodySchema = z.object({
+  url: z.string().trim().url().max(2000),
+  folder: z.enum(["games", "custom", "slips"]).default("custom"),
+  filenameHint: z.string().trim().min(1).max(80).optional(),
+});
+export type ImportRemoteMediaBody = z.infer<typeof ImportRemoteMediaBodySchema>;

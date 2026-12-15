@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { CatalogService, CatalogSyncService } from "@orinth/core";
 import {
+  BulkUpdateOfferVisibilityBodySchema,
   ListAdminProductsQuerySchema,
   TriggerSupplierSyncBodySchema,
   UpdateAdminOfferBodySchema,
@@ -114,6 +115,22 @@ export function createAdminCatalogRouter(deps: AdminCatalogRouterDeps) {
       const { id } = c.req.valid("param");
       const patch = c.req.valid("json");
       const data = await deps.catalogService.updateAdminProduct(id, patch);
+      const body: ApiSuccessResponse<AdminProductDto> = {
+        ok: true,
+        data,
+      };
+      return c.json(body, 200);
+    },
+  );
+
+  router.patch(
+    "/catalog/products/:id/offers/bulk-visibility",
+    zValidate("param", idParamSchema),
+    zValidate("json", BulkUpdateOfferVisibilityBodySchema),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const payload = c.req.valid("json");
+      const data = await deps.catalogService.bulkUpdateProductOfferVisibility(id, payload);
       const body: ApiSuccessResponse<AdminProductDto> = {
         ok: true,
         data,

@@ -176,6 +176,8 @@
 
   html {
     accent-color: var(--primary);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
   }
 
   body {
@@ -236,4 +238,209 @@
       outline: 2px solid Highlight;
     }
   }
+}
+
+/* Shimmer Skeleton & Background Activity Indicator */
+@keyframes orinth-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes orinth-progress-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.orinth-skeleton {
+  position: relative;
+  overflow: hidden;
+
+  @media (prefers-reduced-motion: no-preference) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background-image: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in oklab, var(--foreground) 7%, transparent) 50%,
+        transparent 100%
+      );
+      animation: orinth-shimmer 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+  }
+}
+
+.orinth-progress-bar {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: orinth-progress-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+
+/* Below-fold DataTable row rendering optimization */
+.orinth-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 64px;
+}
+
+/* Native top-layer <dialog> motion + scroll containment */
+dialog.orinth-dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 220ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(0.96) translateY(8px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 100ms;
+  }
+}
+
+dialog.orinth-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.orinth-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(0 0 0 / 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 100ms;
+  }
+}
+
+dialog.orinth-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+
+    @starting-style {
+      transform: scale(0.96) translateY(8px);
+    }
+  }
+
+  &::backdrop {
+    background-color: rgb(0 0 0 / 0.55);
+    backdrop-filter: blur(4px);
+
+    @starting-style {
+      background-color: rgb(0 0 0 / 0);
+      backdrop-filter: blur(0px);
+    }
+  }
+}
+
+/* Scrollable container affordance shadows */
+@keyframes orinth-show-scroll-shadow {
+  to {
+    opacity: 1;
+  }
+}
+
+.orinth-scroll-shadows {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-type: scroll-state;
+
+  &::before,
+  &::after {
+    content: "";
+    display: block;
+    position: sticky;
+    block-size: 1rem;
+    z-index: 10;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+  }
+
+  &::before {
+    inset-block-start: 0;
+    margin-block-end: -1rem;
+    background: radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.14), transparent);
+  }
+
+  &::after {
+    inset-block-end: 0;
+    margin-block-start: -1rem;
+    background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.14), transparent);
+  }
+}
+
+.dark .orinth-scroll-shadows {
+  &::before {
+    background: radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.4), transparent);
+  }
+
+  &::after {
+    background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.4), transparent);
+  }
+}
+
+@container scroll-state(scrollable: block-start) {
+  .orinth-scroll-shadows::before {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(scrollable: block-end) {
+  .orinth-scroll-shadows::after {
+    opacity: 1;
+  }
+}
+
+@supports not (container-type: scroll-state) {
+  .orinth-scroll-shadows::before,
+  .orinth-scroll-shadows::after {
+    animation: orinth-show-scroll-shadow linear both;
+    animation-timeline: scroll();
+  }
+
+  .orinth-scroll-shadows::before {
+    animation-range: 0 1.5rem;
+  }
+
+  .orinth-scroll-shadows::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 1.5rem) 100%;
+  }
+}
+
+/* Top-layer popup toast viewport (floats cleanly above open modal <dialog>s) */
+.orinth-toast-viewport {
+  position: fixed;
+  inset: 1rem 1rem auto auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  max-width: min(24rem, calc(100vw - 2rem));
+  width: 100%;
+  pointer-events: none;
+}
+
+.orinth-toast-viewport::backdrop {
+  display: none;
 }

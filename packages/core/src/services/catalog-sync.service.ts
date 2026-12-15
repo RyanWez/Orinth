@@ -157,21 +157,22 @@ export class CatalogSyncService {
 
       if (input.scope === "BRANDS") {
         const categories = await adapter.listCatalogCategories();
-        const activeIds: string[] = [];
+        const activeIds = categories.map((cat) => cat.externalCategoryId);
 
-        // Fetch existing records and mirror unique remote cover images in bounded concurrent batches
-        const BRAND_MIRROR_CONCURRENCY = 8;
+        // Preload existing products for this supplier in 1 query instead of N round-trips
+        const existingProducts = await this.deps.repo.listProductsBySupplier(adapter.code);
+        const existingByCategoryId = new Map(
+          existingProducts.map((product) => [product.externalCategoryId, product]),
+        );
+
         const resolvedImages = new Map<string, string | null>();
-
         if (this.deps.mediaService) {
+          const BRAND_MIRROR_CONCURRENCY = 12;
           for (let i = 0; i < categories.length; i += BRAND_MIRROR_CONCURRENCY) {
             const batch = categories.slice(i, i + BRAND_MIRROR_CONCURRENCY);
             await Promise.all(
               batch.map(async (cat) => {
-                const existing = await this.deps.repo.getProductByExternalCategory(
-                  adapter.code,
-                  cat.externalCategoryId,
-                );
+                const existing = existingByCategoryId.get(cat.externalCategoryId);
                 const resolved = await this.resolveMirroredImageUrl({
                   remoteUrl: cat.imageUrl,
                   existingImageUrl: existing?.imageUrl ?? null,
@@ -185,28 +186,24 @@ export class CatalogSyncService {
           }
         }
 
-        for (const cat of categories) {
-          activeIds.push(cat.externalCategoryId);
-          const resolvedImageUrl = this.deps.mediaService
+        const batchInputs = categories.map((cat) => ({
+          slug: buildProductSlug(cat.name, cat.region, cat.externalCategoryId),
+          productType: cat.productType,
+          brand: cat.brand,
+          name: cat.name,
+          region: cat.region,
+          deliveryMode: cat.deliveryMode,
+          note: cat.note,
+          imageUrl: this.deps.mediaService
             ? (resolvedImages.get(cat.externalCategoryId) ?? null)
-            : (cat.imageUrl ?? null);
+            : (cat.imageUrl ?? null),
+          primarySupplierCode: adapter.code,
+          externalCategoryId: cat.externalCategoryId,
+          isPublishedIfNew: input.autoPublishNew ?? false,
+          syncedAt: now,
+        }));
 
-          await this.deps.repo.upsertSyncedProduct({
-            slug: buildProductSlug(cat.name, cat.region, cat.externalCategoryId),
-            productType: cat.productType,
-            brand: cat.brand,
-            name: cat.name,
-            region: cat.region,
-            deliveryMode: cat.deliveryMode,
-            note: cat.note,
-            imageUrl: resolvedImageUrl,
-            primarySupplierCode: adapter.code,
-            externalCategoryId: cat.externalCategoryId,
-            isPublishedIfNew: input.autoPublishNew ?? false,
-            syncedAt: now,
-          });
-          productsUpserted += 1;
-        }
+        productsUpserted = await this.deps.repo.upsertSyncedProductsBatch(batchInputs);
 
         if (activeIds.length > 0) {
           await this.deps.repo.markMissingSupplierProductsInactive(adapter.code, activeIds, now);

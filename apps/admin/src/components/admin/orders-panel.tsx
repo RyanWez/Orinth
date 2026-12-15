@@ -3,7 +3,19 @@
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { CheckCircle2, Clock, Eye, Search, ShoppingBag, Wallet } from "lucide-react";
-import { Badge, Button, Card, CardContent, Input, cn } from "@orinth/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from "@orinth/ui";
 import type { AdminOrderDto, OrderStatus, PaymentMethod } from "@orinth/types";
 import { DataTable } from "@/components/data-table";
 import { formatMoney, formatUsd4 } from "@/lib/pricing-preview";
@@ -270,41 +282,54 @@ export function OrdersPanel() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            id="orders-filter-status"
-            aria-label="Filter by order status"
+          <Select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "ALL" | OrderStatus)}
-            className="border-input bg-background text-foreground h-9 rounded-md border px-2.5 text-xs font-medium"
+            onValueChange={(value) => setStatusFilter(value as "ALL" | OrderStatus)}
           >
-            <option value="ALL">All Statuses</option>
-            <option value="PENDING_PAYMENT">Pending Payment</option>
-            <option value="PAID">Paid</option>
-            <option value="PROCESSING">Processing</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="FAILED">Failed</option>
-            <option value="REFUNDED">Refunded</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
+            <SelectTrigger
+              id="orders-filter-status"
+              aria-label="Filter by order status"
+              className="w-40"
+            >
+              <SelectValue placeholder="All Statuses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Statuses</SelectItem>
+              <SelectItem value="PENDING_PAYMENT">Pending Payment</SelectItem>
+              <SelectItem value="PAID">Paid</SelectItem>
+              <SelectItem value="PROCESSING">Processing</SelectItem>
+              <SelectItem value="COMPLETED">Completed</SelectItem>
+              <SelectItem value="FAILED">Failed</SelectItem>
+              <SelectItem value="REFUNDED">Refunded</SelectItem>
+              <SelectItem value="CANCELLED">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
 
-          <select
-            id="orders-filter-method"
-            aria-label="Filter by payment method"
+          <Select
             value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value as "ALL" | PaymentMethod)}
-            className="border-input bg-background text-foreground h-9 rounded-md border px-2.5 text-xs font-medium"
+            onValueChange={(value) => setMethodFilter(value as "ALL" | PaymentMethod)}
           >
-            <option value="ALL">All Methods</option>
-            <option value="KPAY">KBZPay (KPay)</option>
-            <option value="WAVEPAY">WavePay</option>
-            <option value="WALLET">Orinth Wallet</option>
-          </select>
+            <SelectTrigger
+              id="orders-filter-method"
+              aria-label="Filter by payment method"
+              className="w-40"
+            >
+              <SelectValue placeholder="All Methods" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Methods</SelectItem>
+              <SelectItem value="KPAY">KBZPay (KPay)</SelectItem>
+              <SelectItem value="WAVEPAY">WavePay</SelectItem>
+              <SelectItem value="WALLET">Orinth Wallet</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
       <DataTable
         columns={columns}
         data={filteredOrders}
+        pageSize={50}
         emptyMessage="No orders match your current filters."
       />
 

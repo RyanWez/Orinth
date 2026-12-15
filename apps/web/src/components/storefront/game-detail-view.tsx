@@ -15,7 +15,17 @@ import {
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Button, Input, Skeleton, cn } from "@orinth/ui";
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  cn,
+} from "@orinth/ui";
 import type { PaymentMethod, ProductInputField } from "@orinth/types";
 import { fetchPublicProductBySlug } from "@/lib/catalog-api";
 import { formatMoney } from "@/lib/money";
@@ -293,19 +303,29 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                         </label>
 
                         {field.type === "select" && field.options && field.options.length > 0 ? (
-                          <select
-                            id={inputId}
-                            value={value}
-                            onChange={(event) => handleFieldChange(field.key, event.target.value)}
-                            aria-invalid={Boolean(errorMessage)}
-                            className="border-input bg-card text-foreground focus-visible:border-primary focus-visible:ring-ring/25 h-11 w-full rounded-xl border px-3.5 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+                          <Select
+                            value={value || undefined}
+                            onValueChange={(nextValue) => handleFieldChange(field.key, nextValue)}
                           >
-                            {field.options.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
+                            <SelectTrigger
+                              id={inputId}
+                              aria-invalid={Boolean(errorMessage)}
+                              className="bg-card h-11 rounded-xl px-3.5 text-sm"
+                            >
+                              <SelectValue
+                                placeholder={field.placeholder ?? `Select ${field.label}`}
+                              />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {field.options
+                                .filter((option) => option.value !== "")
+                                .map((option) => (
+                                  <SelectItem key={option.value} value={option.value}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
                         ) : (
                           <Input
                             id={inputId}
@@ -350,10 +370,10 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
               </section>
 
               {/* Step 2: Select Package */}
-              <section className="border-border bg-card rounded-2xl border p-5 shadow-xs">
+              <section className="border-border bg-card rounded-2xl border p-4 shadow-xs sm:p-5">
                 <div className="mb-4 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-full font-mono text-xs font-bold">
+                    <span className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold">
                       2
                     </span>
                     <div>
@@ -363,22 +383,44 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                       </p>
                     </div>
                   </div>
+                  <span className="bg-secondary text-muted-foreground shrink-0 rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums">
+                    {offers.length} {offers.length === 1 ? "package" : "packages"}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {offers.map((offer, index) => (
-                    <OfferChoiceCard
-                      key={offer.id}
-                      offer={offer}
-                      selected={activeOffer?.id === offer.id}
-                      onSelect={(id) => {
-                        setSelectedOfferId(id);
-                        setOrderError(null);
-                      }}
-                      popular={index === 1 || (offers.length === 1 && index === 0)}
-                    />
-                  ))}
-                </div>
+                {offers.length === 0 ? (
+                  <div className="border-border text-muted-foreground rounded-xl border border-dashed px-4 py-8 text-center text-xs font-medium">
+                    No packages are currently available for this title.
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      id="package-scroll-container"
+                      className="orinth-scroll-shadows max-h-[340px] overflow-y-auto overscroll-contain pr-1 sm:max-h-[420px] sm:pr-1.5"
+                    >
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+                        {offers.map((offer, index) => (
+                          <OfferChoiceCard
+                            key={offer.id}
+                            offer={offer}
+                            selected={activeOffer?.id === offer.id}
+                            onSelect={(id) => {
+                              setSelectedOfferId(id);
+                              setOrderError(null);
+                            }}
+                            popular={index === 1 || (offers.length === 1 && index === 0)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {offers.length > 6 && (
+                      <p className="text-muted-foreground mt-2.5 text-center text-[11px] font-medium">
+                        Scroll inside packages to see all {offers.length} options
+                      </p>
+                    )}
+                  </>
+                )}
               </section>
 
               {/* Step 3: Payment Method */}

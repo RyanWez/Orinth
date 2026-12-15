@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
+import { ToastProvider } from "@orinth/ui";
 import { ANTI_FOUC_THEME_SCRIPT } from "@/lib/theme";
 import { AdminWorkspaceProvider } from "@/providers/admin-workspace-provider";
 import { MotionProvider } from "@/providers/motion-provider";
@@ -40,9 +41,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-screen antialiased">
         <ThemeProvider>
           <MotionProvider>
-            <QueryProvider>
-              <AdminWorkspaceProvider>{children}</AdminWorkspaceProvider>
-            </QueryProvider>
+            <ToastProvider>
+              <QueryProvider>
+                <AdminWorkspaceProvider>{children}</AdminWorkspaceProvider>
+              </QueryProvider>
+            </ToastProvider>
           </MotionProvider>
         </ThemeProvider>
       </body>

@@ -100,4 +100,86 @@ describe("Admin & Public Media Routes", () => {
     expect((await app.request("/media/%2e%2e/secret")).status).toBe(404);
     expect((await app.request("/media/games/../../secret.png")).status).toBe(404);
   });
+
+  it("imports remote white-label cover URLs safely (RBAC, SSRF guard, and mirror serve)", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("mlbb-hero.png")) {
+        return new Response(VALID_PNG, {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const { app } = createTestApp({ mediaFetchFn: mockFetch });
+
+    // Unauthenticated rejected
+    expect(
+      (
+        await app.request("/api/v1/admin/media/import-url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: "https://cdn.example.com/mlbb-hero.png" }),
+        })
+      ).status,
+    ).toBe(401);
+
+    // CUSTOMER rejected
+    expect(
+      (
+        await app.request("/api/v1/admin/media/import-url", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-test-role": "CUSTOMER" },
+          body: JSON.stringify({ url: "https://cdn.example.com/mlbb-hero.png" }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // SSRF localhost rejected
+    expect(
+      (
+        await app.request("/api/v1/admin/media/import-url", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-test-role": "ADMIN" },
+          body: JSON.stringify({ url: "http://127.0.0.1/secret.png" }),
+        })
+      ).status,
+    ).toBe(400);
+
+    // Invalid URL rejected
+    expect(
+      (
+        await app.request("/api/v1/admin/media/import-url", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-test-role": "ADMIN" },
+          body: JSON.stringify({ url: "not-a-url" }),
+        })
+      ).status,
+    ).toBe(400);
+
+    // Valid remote image mirrors into Orinth white-label storage and serves cleanly
+    const importRes = await app.request("/api/v1/admin/media/import-url", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-role": "ADMIN" },
+      body: JSON.stringify({
+        url: "https://cdn.example.com/mlbb-hero.png",
+        folder: "custom",
+        filenameHint: "mlbb-custom",
+      }),
+    });
+    expect(importRes.status).toBe(200);
+    const importJson = (await importRes.json()) as {
+      ok: boolean;
+      data: { key: string; url: string; contentType: string; size: number };
+    };
+    expect(importJson.ok).toBe(true);
+    expect(importJson.data.key).toMatch(/^custom\/mlbb-custom-[a-f0-9]{16}\.png$/);
+    expect(importJson.data.contentType).toBe("image/png");
+
+    const servedRes = await app.request(`/media/${importJson.data.key}`);
+    expect(servedRes.status).toBe(200);
+    expect(new Uint8Array(await servedRes.arrayBuffer())).toEqual(VALID_PNG);
+  });
 });

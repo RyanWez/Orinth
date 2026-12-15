@@ -1,9 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { ImagePlus, RefreshCw, RotateCcw, Save, Star, Upload, X } from "lucide-react";
-import { Badge, Button, Input, cn } from "@orinth/ui";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import {
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Link2,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
+  Star,
+  Upload,
+  X,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { Badge, Button, Input, useToast, cn } from "@orinth/ui";
 import type { AdminOfferDto, AdminProductDto, CurrencyCode } from "@orinth/types";
+import { closeAnimatedDialog } from "@/lib/dialog-motion";
 import {
   formatBpsToPercent,
   formatMoney,
@@ -22,11 +37,14 @@ export interface ProductEditorDialogProps {
 interface OfferDraftRow {
   fixedMmkInput: string;
   marginPercentInput: string;
-  isPublished: boolean;
 }
 
 function OfferRowEditor({
   offer,
+  selected,
+  togglingVisibility,
+  onToggleSelect,
+  onTogglePublish,
   productDefaultMarginBps,
   supplierDefaultMarginBps,
   mmkRateScaled4,
@@ -34,6 +52,10 @@ function OfferRowEditor({
   onSaveOffer,
 }: {
   offer: AdminOfferDto;
+  selected: boolean;
+  togglingVisibility: boolean;
+  onToggleSelect: (offerId: string) => void;
+  onTogglePublish: (offer: AdminOfferDto) => Promise<void>;
   productDefaultMarginBps: number | null;
   supplierDefaultMarginBps: number;
   mmkRateScaled4: number;
@@ -44,21 +66,25 @@ function OfferRowEditor({
       fixedSellingPriceMinor: number | null;
       fixedSellingCurrency: CurrencyCode | null;
       marginBpsOverride: number | null;
-      isPublished: boolean;
     },
   ) => Promise<void>;
 }) {
+  const initialFixedMmk =
+    offer.fixedSellingPriceMinor !== null && offer.fixedSellingCurrency === "MMK"
+      ? String(offer.fixedSellingPriceMinor)
+      : "";
+  const initialMarginPercent =
+    offer.marginBpsOverride !== null ? formatBpsToPercent(offer.marginBpsOverride) : "";
+
   const [draft, setDraft] = useState<OfferDraftRow>(() => ({
-    fixedMmkInput:
-      offer.fixedSellingPriceMinor !== null && offer.fixedSellingCurrency === "MMK"
-        ? String(offer.fixedSellingPriceMinor)
-        : "",
-    marginPercentInput:
-      offer.marginBpsOverride !== null ? formatBpsToPercent(offer.marginBpsOverride) : "",
-    isPublished: offer.isPublished,
+    fixedMmkInput: initialFixedMmk,
+    marginPercentInput: initialMarginPercent,
   }));
   const [saving, setSaving] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
+
+  const hasDirtyPricing =
+    draft.fixedMmkInput !== initialFixedMmk || draft.marginPercentInput !== initialMarginPercent;
 
   const parsedFixedMmk = (() => {
     const trimmed = draft.fixedMmkInput.trim();
@@ -103,7 +129,6 @@ function OfferRowEditor({
         fixedSellingPriceMinor: parsedFixedMmk,
         fixedSellingCurrency: parsedFixedMmk !== null ? "MMK" : null,
         marginBpsOverride: parsedMarginBps,
-        isPublished: draft.isPublished,
       });
     } catch (error) {
       setRowError(error instanceof Error ? error.message : "Failed to save offer.");
@@ -113,7 +138,21 @@ function OfferRowEditor({
   };
 
   return (
-    <tr className="border-border/70 border-b align-top last:border-0">
+    <tr
+      className={cn(
+        "border-border/70 border-b align-top transition-opacity last:border-0",
+        !offer.isPublished && "opacity-65",
+      )}
+    >
+      <td className="px-3 py-3.5 text-center">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect(offer.id)}
+          aria-label={`Select ${offer.displayName}`}
+          className="accent-primary size-4 cursor-pointer rounded"
+        />
+      </td>
       <td className="px-3 py-3">
         <div className="space-y-0.5">
           <p className="text-foreground text-xs font-semibold">{offer.displayName}</p>
@@ -140,7 +179,7 @@ function OfferRowEditor({
           placeholder="Auto"
           value={draft.fixedMmkInput}
           onChange={(e) => setDraft((prev) => ({ ...prev, fixedMmkInput: e.target.value }))}
-          className="h-8 w-28 font-mono text-xs"
+          className="h-8 w-24 font-mono text-xs"
         />
       </td>
       <td className="px-3 py-3">
@@ -154,24 +193,34 @@ function OfferRowEditor({
       </td>
       <td className="px-3 py-3">
         <button
+          id={`toggle-offer-visibility-${offer.externalOfferId}`}
           type="button"
-          onClick={() => setDraft((prev) => ({ ...prev, isPublished: !prev.isPublished }))}
+          disabled={togglingVisibility || saving}
+          onClick={() => void onTogglePublish(offer)}
+          title={offer.isPublished ? "Click to pause and hide on storefront" : "Click to activate"}
           className={cn(
-            "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
-            draft.isPublished
-              ? "bg-instant-soft text-instant-foreground"
-              : "bg-secondary text-muted-foreground",
+            "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-[transform,color,background-color] duration-150 disabled:opacity-50 motion-safe:active:scale-[0.95]",
+            offer.isPublished
+              ? "bg-instant-soft text-instant-foreground hover:brightness-95"
+              : "bg-secondary text-muted-foreground hover:text-foreground",
           )}
         >
-          {draft.isPublished ? "Active" : "Hidden"}
+          {togglingVisibility ? (
+            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+          ) : offer.isPublished ? (
+            <Eye className="size-3" aria-hidden="true" />
+          ) : (
+            <EyeOff className="size-3" aria-hidden="true" />
+          )}
+          {offer.isPublished ? "Active" : "Paused"}
         </button>
       </td>
       <td className="px-3 py-3 text-right">
         <Button
           type="button"
           size="sm"
-          variant="outline"
-          disabled={saving}
+          variant={hasDirtyPricing ? "default" : "outline"}
+          disabled={saving || togglingVisibility}
           onClick={() => void handleSave()}
           className="h-8 px-2.5 text-xs"
         >
@@ -199,20 +248,35 @@ export function ProductEditorDialog({ product, onClose }: ProductEditorDialogPro
     }
   }, [product]);
 
+  const requestClose = () => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      onClose();
+      return;
+    }
+    void closeAnimatedDialog(dialog, onClose);
+  };
+
   return (
     <dialog
       ref={dialogRef}
       id="product-editor-dialog"
       aria-labelledby="product-editor-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
+      }}
       onClose={onClose}
       onClick={(event) => {
         if (event.target === dialogRef.current) {
-          onClose();
+          requestClose();
         }
       }}
-      className="bg-card text-foreground border-border m-auto max-h-[90vh] w-[min(96vw,58rem)] overflow-hidden rounded-2xl border p-0 shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-xs"
+      className="orinth-dialog bg-card text-foreground border-border m-auto max-h-[90vh] w-[min(96vw,58rem)] overflow-hidden rounded-2xl border p-0 shadow-2xl"
     >
-      {product && <ProductEditorContent key={product.id} product={product} onClose={onClose} />}
+      {product && (
+        <ProductEditorContent key={product.id} product={product} onClose={requestClose} />
+      )}
     </dialog>
   );
 }
@@ -225,12 +289,23 @@ function ProductEditorContent({
   onClose: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
 
-  const { suppliers, exchangeRates, updateProduct, updateOffer, syncSupplier, uploadCustomCover } =
-    useAdminWorkspace();
+  const {
+    suppliers,
+    exchangeRates,
+    updateProduct,
+    updateOffer,
+    bulkUpdateOffersVisibility,
+    syncSupplier,
+    uploadCustomCover,
+    importCoverFromUrl,
+  } = useAdminWorkspace();
 
   const [customName, setCustomName] = useState(() => product.customName ?? "");
   const [customImageUrl, setCustomImageUrl] = useState<string | null>(() => product.customImageUrl);
+  const [coverInputMode, setCoverInputMode] = useState<"upload" | "link">("upload");
+  const [coverLinkInput, setCoverLinkInput] = useState("");
   const [note, setNote] = useState(() => product.note ?? "");
   const [marginPercent, setMarginPercent] = useState(() =>
     product.defaultMarginBps !== null ? formatBpsToPercent(product.defaultMarginBps) : "",
@@ -241,12 +316,17 @@ function ProductEditorContent({
 
   const [dragOver, setDragOver] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [importingUrl, setImportingUrl] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [syncingOffers, setSyncingOffers] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{
-    kind: "success" | "error";
-    text: string;
-  } | null>(null);
+
+  const [offerSearch, setOfferSearch] = useState("");
+  const [offerVisibilityFilter, setOfferVisibilityFilter] = useState<"ALL" | "ACTIVE" | "PAUSED">(
+    "ALL",
+  );
+  const [selectedOfferIds, setSelectedOfferIds] = useState<Set<string>>(() => new Set());
+  const [togglingOfferId, setTogglingOfferId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const mmkRate = exchangeRates.find((r) => r.quoteCurrency === "MMK");
   const mmkRateScaled4 = mmkRate?.rateScaled4 ?? 45_000_000;
@@ -255,21 +335,107 @@ function ProductEditorContent({
   const supplierDefaultMarginBps =
     suppliers.find((s) => s.code === product.primarySupplierCode)?.defaultMarginBps ?? 500;
 
+  const allOffers = useMemo(() => product.offers ?? [], [product.offers]);
+  const activeOfferCount = useMemo(
+    () => allOffers.filter((offer) => offer.isPublished).length,
+    [allOffers],
+  );
+  const pausedOfferCount = allOffers.length - activeOfferCount;
+
+  const filteredOffers = useMemo(() => {
+    const q = offerSearch.trim().toLowerCase();
+    return allOffers.filter((offer) => {
+      if (offerVisibilityFilter === "ACTIVE" && !offer.isPublished) return false;
+      if (offerVisibilityFilter === "PAUSED" && offer.isPublished) return false;
+      if (q) {
+        const hay = `${offer.displayName} ${offer.name} ${offer.externalOfferId}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allOffers, offerSearch, offerVisibilityFilter]);
+
+  const allVisibleSelected =
+    filteredOffers.length > 0 && filteredOffers.every((offer) => selectedOfferIds.has(offer.id));
+
+  const toggleSelectOffer = (offerId: string) => {
+    setSelectedOfferIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(offerId)) {
+        next.delete(offerId);
+      } else {
+        next.add(offerId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedOfferIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const offer of filteredOffers) {
+          next.delete(offer.id);
+        }
+      } else {
+        for (const offer of filteredOffers) {
+          next.add(offer.id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSingleOffer = async (offer: AdminOfferDto) => {
+    setTogglingOfferId(offer.id);
+    const nextPublished = !offer.isPublished;
+    try {
+      await updateOffer(offer.id, { isPublished: nextPublished });
+      toast.success(
+        nextPublished ? `Activated ${offer.displayName}.` : `Paused & hidden ${offer.displayName}.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to update offer visibility.");
+    } finally {
+      setTogglingOfferId(null);
+    }
+  };
+
+  const handleBulkVisibility = async (isPublishedTarget: boolean, offerIds?: string[]) => {
+    setBulkBusy(true);
+    try {
+      const updated = await bulkUpdateOffersVisibility(product.id, {
+        isPublished: isPublishedTarget,
+        ...(offerIds && offerIds.length > 0 ? { offerIds } : {}),
+      });
+      if (offerIds && offerIds.length > 0) {
+        setSelectedOfferIds(new Set());
+      }
+      const totalUpdated = offerIds
+        ? offerIds.length
+        : (updated.offers?.length ?? allOffers.length);
+      toast.success(
+        isPublishedTarget
+          ? `Activated ${totalUpdated} packages.`
+          : `Paused & hidden ${totalUpdated} packages.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Bulk update failed.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleFileSelected = async (file: File) => {
     setUploadingCover(true);
-    setStatusMessage(null);
     try {
       const uploaded = await uploadCustomCover(file);
       setCustomImageUrl(uploaded.url);
-      setStatusMessage({
-        kind: "success",
-        text: `Uploaded white-label cover (${Math.round(uploaded.size / 1024)} KB). Click Save Product to publish.`,
-      });
+      toast.success(
+        `Uploaded white-label cover (${Math.round(uploaded.size / 1024)} KB). Click Save Product to publish.`,
+      );
     } catch (error) {
-      setStatusMessage({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Cover upload failed.",
-      });
+      toast.error(error instanceof Error ? error.message : "Cover upload failed.");
     } finally {
       setUploadingCover(false);
     }
@@ -292,16 +458,33 @@ function ProductEditorContent({
     }
   };
 
-  const handleSaveProduct = async () => {
-    setStatusMessage(null);
+  const handleImportFromUrl = async () => {
+    const trimmed = coverLinkInput.trim();
+    if (!trimmed) {
+      toast.error("Enter a direct HTTPS image URL to mirror into Orinth storage.");
+      return;
+    }
 
+    setImportingUrl(true);
+    try {
+      const imported = await importCoverFromUrl(trimmed, product.slug);
+      setCustomImageUrl(imported.url);
+      setCoverLinkInput("");
+      toast.success(
+        `Mirrored to Orinth white-label storage (${Math.round(imported.size / 1024)} KB). Click Save Product to publish.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to import image from URL.");
+    } finally {
+      setImportingUrl(false);
+    }
+  };
+
+  const handleSaveProduct = async () => {
     const parsedMargin =
       marginPercent.trim() === "" ? null : parseMarginPercentToBps(marginPercent.trim());
     if (marginPercent.trim() !== "" && parsedMargin === null) {
-      setStatusMessage({
-        kind: "error",
-        text: "Product margin must be between 0% and 500%.",
-      });
+      toast.error("Product margin must be between 0% and 500%.");
       return;
     }
 
@@ -311,10 +494,7 @@ function ProductEditorContent({
       parsedSortOrder < -10000 ||
       parsedSortOrder > 100000
     ) {
-      setStatusMessage({
-        kind: "error",
-        text: "Sort order must be an integer between -10,000 and 100,000.",
-      });
+      toast.error("Sort order must be an integer between -10,000 and 100,000.");
       return;
     }
 
@@ -329,12 +509,9 @@ function ProductEditorContent({
         isPublished,
         sortOrder: parsedSortOrder,
       });
-      setStatusMessage({ kind: "success", text: "Product settings saved." });
+      toast.success("Product settings saved.");
     } catch (error) {
-      setStatusMessage({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Failed to save product.",
-      });
+      toast.error(error instanceof Error ? error.message : "Failed to save product.");
     } finally {
       setSavingProduct(false);
     }
@@ -342,22 +519,15 @@ function ProductEditorContent({
 
   const handleSyncOffers = async () => {
     setSyncingOffers(true);
-    setStatusMessage(null);
     try {
       const run = await syncSupplier(product.primarySupplierCode, {
         scope: "CATEGORY_OFFERS",
         externalCategoryId: product.externalCategoryId,
         autoPublishNew: false,
       });
-      setStatusMessage({
-        kind: "success",
-        text: `Synced ${run.offersUpserted} offers in 1 API call.`,
-      });
+      toast.success(`Synced ${run.offersUpserted} offers in 1 API call.`);
     } catch (error) {
-      setStatusMessage({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Offer sync failed.",
-      });
+      toast.error(error instanceof Error ? error.message : "Offer sync failed.");
     } finally {
       setSyncingOffers(false);
     }
@@ -409,27 +579,69 @@ function ProductEditorContent({
 
       {/* Scrollable Body */}
       <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
-        {statusMessage && (
-          <div
-            role="status"
-            className={cn(
-              "rounded-xl border px-3.5 py-2.5 text-xs font-semibold",
-              statusMessage.kind === "success"
-                ? "border-instant/30 bg-instant-soft text-instant-foreground"
-                : "border-destructive/30 bg-destructive/10 text-destructive",
-            )}
-          >
-            {statusMessage.text}
-          </div>
-        )}
-
         {/* Cover Upload + Product Form */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[240px_1fr]">
           {/* Custom Cover Uploader */}
           <div className="space-y-3">
-            <span className="text-foreground block text-xs font-bold uppercase">
-              White-Label Cover
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-foreground block text-xs font-bold uppercase">
+                White-Label Cover
+              </span>
+              {customImageUrl && (
+                <Button
+                  id="product-cover-reset-btn"
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setCustomImageUrl(null)}
+                  className="h-6 px-2 text-[11px]"
+                >
+                  <RotateCcw className="size-3" />
+                  Reset
+                </Button>
+              )}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Cover import method"
+              className="border-border bg-secondary grid grid-cols-2 rounded-full border p-0.5"
+            >
+              {(["upload", "link"] as const).map((mode) => {
+                const active = coverInputMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    id={`product-cover-mode-${mode}`}
+                    type="button"
+                    onClick={() => setCoverInputMode(mode)}
+                    className={cn(
+                      "relative cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                      active
+                        ? "text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="cover-source-pill"
+                        transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                        className="bg-primary absolute inset-0 rounded-full shadow-xs"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center justify-center gap-1">
+                      {mode === "upload" ? (
+                        <Upload className="size-3" aria-hidden="true" />
+                      ) : (
+                        <Link2 className="size-3" aria-hidden="true" />
+                      )}
+                      {mode === "upload" ? "Upload File" : "From Link"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
             <div
               onDragOver={(e) => {
@@ -460,40 +672,61 @@ function ProductEditorContent({
                 className="sr-only"
               />
 
-              <div className="space-y-1">
-                <p className="text-muted-foreground text-[11px]">
-                  PNG, JPEG, WebP or AVIF (max 5 MB)
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {coverInputMode === "upload" ? (
+                <div className="space-y-1.5">
+                  <p className="text-muted-foreground text-[11px]">
+                    PNG, JPEG, WebP or AVIF (max 5 MB)
+                  </p>
                   <Button
                     id="product-cover-upload-btn"
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={uploadingCover}
+                    disabled={uploadingCover || importingUrl}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     {uploadingCover ? (
-                      <Upload className="size-3.5 animate-pulse" />
+                      <Loader2 className="size-3.5 animate-spin" />
                     ) : (
                       <ImagePlus className="size-3.5" />
                     )}
                     {uploadingCover ? "Uploading..." : "Upload Cover"}
                   </Button>
-                  {customImageUrl && (
-                    <Button
-                      id="product-cover-reset-btn"
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setCustomImageUrl(null)}
-                      aria-label="Reset custom cover"
-                    >
-                      <RotateCcw className="size-3.5" />
-                    </Button>
-                  )}
                 </div>
-              </div>
+              ) : (
+                <div className="w-full space-y-2 text-left">
+                  <label htmlFor="product-cover-url-input" className="sr-only">
+                    Image URL
+                  </label>
+                  <Input
+                    id="product-cover-url-input"
+                    type="url"
+                    value={coverLinkInput}
+                    onChange={(e) => setCoverLinkInput(e.target.value)}
+                    placeholder="https://example.com/game-cover.jpg"
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    id="product-cover-import-url-btn"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={importingUrl || uploadingCover}
+                    onClick={() => void handleImportFromUrl()}
+                    className="w-full"
+                  >
+                    {importingUrl ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Link2 className="size-3.5" />
+                    )}
+                    {importingUrl ? "Mirroring..." : "Import Cover"}
+                  </Button>
+                  <p className="text-muted-foreground text-center text-[10px] leading-tight">
+                    Downloaded & stored on Orinth servers — external link never exposed.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -609,15 +842,27 @@ function ProductEditorContent({
           </div>
         </div>
 
-        {/* Offers Pricing Section */}
+        {/* Offers Pricing & Curation Section */}
         <div className="space-y-3 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold tracking-tight">
-                Offers & Selling Price Overrides ({product.offers?.length ?? 0})
-              </h3>
-              <p className="text-muted-foreground text-xs">
-                Wholesale cost stays hidden; customers see the resolved MMK price.
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold tracking-tight">
+                  Offers & Selling Price Overrides ({allOffers.length})
+                </h3>
+                <Badge
+                  variant="secondary"
+                  className="bg-instant-soft text-instant-foreground font-mono text-[10px]"
+                >
+                  Active: {activeOfferCount}
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  Paused: {pausedOfferCount}
+                </Badge>
+              </div>
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                Click any Active/Paused pill to hide unwanted packages immediately, or bulk pause
+                below.
               </p>
             </div>
 
@@ -637,10 +882,142 @@ function ProductEditorContent({
             </Button>
           </div>
 
-          <div className="border-border overflow-x-auto rounded-xl border">
-            <table className="w-full min-w-[660px] text-left text-xs">
-              <thead className="bg-muted/60 border-border text-muted-foreground border-b uppercase">
+          {allOffers.length > 0 && (
+            <div className="border-border bg-secondary/40 flex flex-col gap-2.5 rounded-xl border p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-full sm:w-52">
+                  <Search
+                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    id="offer-search-input"
+                    value={offerSearch}
+                    onChange={(e) => setOfferSearch(e.target.value)}
+                    placeholder="Search packages..."
+                    className="h-8 pl-8 text-xs"
+                  />
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Filter offers by visibility"
+                  className="border-border bg-background inline-flex rounded-full border p-0.5"
+                >
+                  {(["ALL", "ACTIVE", "PAUSED"] as const).map((status) => {
+                    const active = offerVisibilityFilter === status;
+                    return (
+                      <button
+                        key={status}
+                        id={`offer-filter-${status.toLowerCase()}`}
+                        type="button"
+                        onClick={() => setOfferVisibilityFilter(status)}
+                        className={cn(
+                          "relative cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
+                          active
+                            ? "text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="offer-visibility-filter-pill"
+                            transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                            className="bg-primary absolute inset-0 rounded-full shadow-xs"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="relative z-10">
+                          {status === "ALL" ? "All" : status === "ACTIVE" ? "Active" : "Paused"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedOfferIds.size > 0 && (
+                  <>
+                    <Button
+                      id="offers-activate-selected-btn"
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={bulkBusy}
+                      onClick={() => void handleBulkVisibility(true, Array.from(selectedOfferIds))}
+                      className="h-7 px-2.5 text-[11px]"
+                    >
+                      <Eye className="size-3" />
+                      Activate ({selectedOfferIds.size})
+                    </Button>
+                    <Button
+                      id="offers-pause-selected-btn"
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={bulkBusy}
+                      onClick={() => void handleBulkVisibility(false, Array.from(selectedOfferIds))}
+                      className="h-7 px-2.5 text-[11px]"
+                    >
+                      <EyeOff className="size-3" />
+                      Pause ({selectedOfferIds.size})
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={bulkBusy}
+                      onClick={() => setSelectedOfferIds(new Set())}
+                      className="h-7 px-2 text-[11px]"
+                    >
+                      Clear
+                    </Button>
+                  </>
+                )}
+
+                <Button
+                  id="offers-pause-all-btn"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy || activeOfferCount === 0}
+                  onClick={() => void handleBulkVisibility(false)}
+                  className="h-7 px-2.5 text-[11px]"
+                >
+                  <EyeOff className="size-3" />
+                  Pause All
+                </Button>
+                <Button
+                  id="offers-activate-all-btn"
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy || pausedOfferCount === 0}
+                  onClick={() => void handleBulkVisibility(true)}
+                  className="h-7 px-2.5 text-[11px]"
+                >
+                  <Eye className="size-3" />
+                  Activate All
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div className="border-border max-h-[360px] overflow-auto overscroll-contain rounded-xl border">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="bg-muted/95 border-border text-muted-foreground sticky top-0 z-10 border-b uppercase backdrop-blur-xs">
                 <tr>
+                  <th className="w-10 px-3 py-2.5 text-center">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      disabled={filteredOffers.length === 0}
+                      onChange={toggleSelectAllVisible}
+                      aria-label="Select all visible packages"
+                      className="accent-primary size-4 cursor-pointer rounded"
+                    />
+                  </th>
                   <th className="px-3 py-2.5 font-semibold">Offer</th>
                   <th className="px-3 py-2.5 font-semibold">Cost (USD)</th>
                   <th className="px-3 py-2.5 font-semibold">Live MMK</th>
@@ -651,29 +1028,31 @@ function ProductEditorContent({
                 </tr>
               </thead>
               <tbody>
-                {(product.offers ?? []).length > 0 ? (
-                  (product.offers ?? []).map((offer) => (
+                {filteredOffers.length > 0 ? (
+                  filteredOffers.map((offer) => (
                     <OfferRowEditor
                       key={`${offer.id}-${offer.fixedSellingPriceMinor ?? "auto"}-${offer.marginBpsOverride ?? "inherit"}-${offer.isPublished}`}
                       offer={offer}
+                      selected={selectedOfferIds.has(offer.id)}
+                      togglingVisibility={togglingOfferId === offer.id}
+                      onToggleSelect={toggleSelectOffer}
+                      onTogglePublish={handleToggleSingleOffer}
                       productDefaultMarginBps={parsedProductMarginForOffers}
                       supplierDefaultMarginBps={supplierDefaultMarginBps}
                       mmkRateScaled4={mmkRateScaled4}
                       mmkRoundingStep={mmkRoundingStep}
                       onSaveOffer={async (offerId, patch) => {
                         await updateOffer(offerId, patch);
-                        setStatusMessage({
-                          kind: "success",
-                          text: `Saved offer pricing for ${offer.displayName}.`,
-                        });
+                        toast.success(`Saved offer pricing for ${offer.displayName}.`);
                       }}
                     />
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={7} className="text-muted-foreground px-4 py-8 text-center">
-                      No offers synced yet for this game. Click &ldquo;Sync Category Offers&rdquo;
-                      to fetch packages in 1 API call.
+                    <td colSpan={8} className="text-muted-foreground px-4 py-8 text-center">
+                      {allOffers.length > 0
+                        ? "No offers match your current filter."
+                        : 'No offers synced yet for this game. Click "Sync Category Offers" to fetch packages in 1 API call.'}
                     </td>
                   </tr>
                 )}

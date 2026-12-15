@@ -269,6 +269,19 @@ export class InMemoryCatalogRepo implements CatalogRepository {
     return created;
   }
 
+  async upsertSyncedProductsBatch(inputs: UpsertSyncedProductInput[]): Promise<number> {
+    if (inputs.length === 0) return 0;
+    const deduped = new Map<string, UpsertSyncedProductInput>();
+    for (const input of inputs) {
+      deduped.set(`${input.primarySupplierCode}:${input.externalCategoryId}`, input);
+    }
+    const items = Array.from(deduped.values());
+    for (const item of items) {
+      await this.upsertSyncedProduct(item);
+    }
+    return items.length;
+  }
+
   async markMissingSupplierProductsInactive(
     supplierCode: string,
     activeExternalCategoryIds: string[],
@@ -425,6 +438,10 @@ export class InMemoryCatalogRepo implements CatalogRepository {
     );
   }
 
+  async listProductsBySupplier(supplierCode: string): Promise<CatalogProductRecord[]> {
+    return Array.from(this.products.values()).filter((p) => p.primarySupplierCode === supplierCode);
+  }
+
   async listPublishedProductsBySupplier(supplierCode: string): Promise<CatalogProductRecord[]> {
     return Array.from(this.products.values()).filter(
       (p) => p.primarySupplierCode === supplierCode && p.isPublished && p.supplierActive,
@@ -480,6 +497,25 @@ export class InMemoryCatalogRepo implements CatalogRepository {
     };
     this.offers.set(id, updated);
     return updated;
+  }
+
+  async bulkUpdateOfferVisibility(
+    productId: string,
+    isPublished: boolean,
+    offerIds?: string[],
+  ): Promise<CatalogProductWithOffers | null> {
+    const product = this.products.get(productId);
+    if (!product) return null;
+
+    const targetIds = offerIds ? new Set(offerIds) : null;
+    const now = new Date();
+    for (const [id, offer] of this.offers.entries()) {
+      if (offer.productId === productId && (!targetIds || targetIds.has(id))) {
+        this.offers.set(id, { ...offer, isPublished, updatedAt: now });
+      }
+    }
+
+    return this.attach(product);
   }
 }
 
@@ -836,7 +872,9 @@ export class InMemoryFulfillmentScheduler implements FulfillmentJobScheduler {
   }
 }
 
-export function createTestApp(options: { sessionUser?: AuthSessionUser | null } = {}) {
+export function createTestApp(
+  options: { sessionUser?: AuthSessionUser | null; mediaFetchFn?: typeof fetch } = {},
+) {
   const repo = new InMemoryCatalogRepo();
   const orderRepo = new InMemoryOrderRepo();
   const walletRepo = new InMemoryWalletRepo();
@@ -846,6 +884,7 @@ export function createTestApp(options: { sessionUser?: AuthSessionUser | null } 
   const mediaService = new MediaService({
     storage: mediaStorage,
     publicBaseUrl: "http://localhost:4000/media",
+    fetchFn: options.mediaFetchFn,
   });
   const catalogSyncService = new CatalogSyncService({
     repo,

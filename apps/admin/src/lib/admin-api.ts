@@ -4,7 +4,9 @@ import type {
   AdminOrderDto,
   AdminProductDto,
   ApiResponse,
+  BulkUpdateOfferVisibilityBody,
   ExchangeRateDto,
+  ImportRemoteMediaBody,
   ListAdminOrdersQuery,
   ListAdminProductsQuery,
   MediaUploadResponseDto,
@@ -183,8 +185,8 @@ export async function fetchAdminProducts(
 export async function fetchAllAdminProducts(
   query: Omit<Partial<ListAdminProductsQuery>, "page" | "pageSize"> = {},
 ): Promise<AdminProductDto[]> {
-  const pageSize = 100;
-  const maxPages = 20;
+  const pageSize = 500;
+  const maxPages = 10;
   const firstPage = await fetchAdminProducts({ ...query, page: 1, pageSize });
   const totalPages = Math.min(Math.ceil(firstPage.total / pageSize), maxPages);
 
@@ -223,6 +225,20 @@ export async function patchAdminOffer(
   });
 }
 
+export async function bulkPatchAdminProductOfferVisibility(
+  productId: string,
+  body: BulkUpdateOfferVisibilityBody,
+): Promise<AdminProductDto> {
+  return requestJson<AdminProductDto>(
+    `/api/v1/admin/catalog/products/${encodeURIComponent(productId)}/offers/bulk-visibility`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
 export async function fetchExchangeRates(): Promise<ExchangeRateDto[]> {
   return requestJson<ExchangeRateDto[]>("/api/v1/admin/exchange-rates");
 }
@@ -246,6 +262,16 @@ export async function uploadAdminMedia(
   return requestJson<MediaUploadResponseDto>("/api/v1/admin/media/upload", {
     method: "POST",
     body: formData,
+  });
+}
+
+export async function importAdminMediaFromUrl(
+  body: ImportRemoteMediaBody,
+): Promise<MediaUploadResponseDto> {
+  return requestJson<MediaUploadResponseDto>("/api/v1/admin/media/import-url", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

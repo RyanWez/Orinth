@@ -2,8 +2,20 @@
 
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Pencil, Search, Star } from "lucide-react";
-import { Badge, Button, Input, cn } from "@orinth/ui";
+import { Loader2, Pencil, Search, Star } from "lucide-react";
+import { motion } from "motion/react";
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  useToast,
+  cn,
+} from "@orinth/ui";
 import type { AdminProductDto, ProductType } from "@orinth/types";
 import { DataTable } from "@/components/data-table";
 import { formatMoney, resolveOfferPricePreview } from "@/lib/pricing-preview";
@@ -14,6 +26,7 @@ import { ProductEditorDialog } from "./product-editor-dialog";
 type PublishFilter = "ALL" | "PUBLISHED" | "DRAFT";
 
 export function CatalogManager() {
+  const toast = useToast();
   const { products, suppliers, exchangeRates, updateProduct } = useAdminWorkspace();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -31,6 +44,15 @@ export function CatalogManager() {
     () => new Map(suppliers.map((s) => [s.code, s.defaultMarginBps])),
     [suppliers],
   );
+
+  const countsByStatus = useMemo(() => {
+    const published = products.filter((p) => p.isPublished).length;
+    return {
+      ALL: products.length,
+      PUBLISHED: published,
+      DRAFT: products.length - published,
+    };
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -55,8 +77,16 @@ export function CatalogManager() {
 
   const handleTogglePublish = async (product: AdminProductDto) => {
     setTogglingId(product.id);
+    const nextPublished = !product.isPublished;
     try {
-      await updateProduct(product.id, { isPublished: !product.isPublished });
+      await updateProduct(product.id, { isPublished: nextPublished });
+      toast.success(
+        nextPublished
+          ? `${product.displayName} is now published on storefront.`
+          : `${product.displayName} moved to Draft.`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to update product visibility.");
     } finally {
       setTogglingId(null);
     }
@@ -160,12 +190,13 @@ export function CatalogManager() {
               disabled={busy}
               onClick={() => void handleTogglePublish(item)}
               className={cn(
-                "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-50",
+                "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-[transform,color,background-color] duration-150 disabled:opacity-50 motion-safe:active:scale-[0.96]",
                 item.isPublished
-                  ? "bg-instant-soft text-instant-foreground"
+                  ? "bg-instant-soft text-instant-foreground hover:brightness-95"
                   : "bg-secondary text-muted-foreground hover:text-foreground",
               )}
             >
+              {busy && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
               {item.isPublished ? "Published" : "Draft"}
             </button>
           );
@@ -216,57 +247,85 @@ export function CatalogManager() {
             aria-label="Filter by visibility"
             className="border-border bg-secondary inline-flex rounded-full border p-0.5"
           >
-            {(["ALL", "PUBLISHED", "DRAFT"] as const).map((status) => (
-              <button
-                key={status}
-                id={`filter-visibility-${status.toLowerCase()}`}
-                type="button"
-                onClick={() => setPublishFilter(status)}
-                className={cn(
-                  "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors",
-                  publishFilter === status
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {status === "ALL" ? "All" : status === "PUBLISHED" ? "Published" : "Draft"}
-              </button>
-            ))}
+            {(["ALL", "PUBLISHED", "DRAFT"] as const).map((status) => {
+              const active = publishFilter === status;
+              return (
+                <button
+                  key={status}
+                  id={`filter-visibility-${status.toLowerCase()}`}
+                  type="button"
+                  onClick={() => setPublishFilter(status)}
+                  className={cn(
+                    "relative cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                    active
+                      ? "text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="catalog-visibility-pill"
+                      transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                      className="bg-primary absolute inset-0 rounded-full shadow-xs"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>
+                      {status === "ALL" ? "All" : status === "PUBLISHED" ? "Published" : "Draft"}
+                    </span>
+                    <span className="font-mono text-[10px] opacity-80">
+                      {countsByStatus[status]}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          <select
-            id="filter-supplier-select"
-            aria-label="Filter by supplier"
-            value={supplierFilter}
-            onChange={(e) => setSupplierFilter(e.target.value)}
-            className="border-input bg-background text-foreground h-9 rounded-md border px-2.5 text-xs font-medium"
-          >
-            <option value="ALL">All Suppliers</option>
-            {suppliers.map((sup) => (
-              <option key={sup.code} value={sup.code}>
-                {sup.name} ({sup.code})
-              </option>
-            ))}
-          </select>
+          <Select value={supplierFilter} onValueChange={setSupplierFilter}>
+            <SelectTrigger
+              id="filter-supplier-select"
+              aria-label="Filter by supplier"
+              className="w-44"
+            >
+              <SelectValue placeholder="All Suppliers" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Suppliers</SelectItem>
+              {suppliers.map((sup) => (
+                <SelectItem key={sup.code} value={sup.code}>
+                  {sup.name} ({sup.code})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-          <select
-            id="filter-type-select"
-            aria-label="Filter by product type"
+          <Select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as "ALL" | ProductType)}
-            className="border-input bg-background text-foreground h-9 rounded-md border px-2.5 text-xs font-medium"
+            onValueChange={(value) => setTypeFilter(value as "ALL" | ProductType)}
           >
-            <option value="ALL">All Types</option>
-            <option value="GAME_TOPUP">Game Top-Ups</option>
-            <option value="SUBSCRIPTION">Subscriptions</option>
-            <option value="DIGITAL_CODE">Digital Codes</option>
-          </select>
+            <SelectTrigger
+              id="filter-type-select"
+              aria-label="Filter by product type"
+              className="w-36"
+            >
+              <SelectValue placeholder="All Types" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Types</SelectItem>
+              <SelectItem value="GAME_TOPUP">Game Top-Ups</SelectItem>
+              <SelectItem value="SUBSCRIPTION">Subscriptions</SelectItem>
+              <SelectItem value="DIGITAL_CODE">Digital Codes</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
       <DataTable
         columns={columns}
         data={filteredProducts}
+        pageSize={50}
         emptyMessage="No catalog products match your current filters."
       />
 

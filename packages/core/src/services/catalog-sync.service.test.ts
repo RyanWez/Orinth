@@ -238,4 +238,80 @@ describe("CatalogSyncService", () => {
       }),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
+
+  it("deduplicates duplicate category IDs in BRANDS batch sync and marks removed categories inactive", async () => {
+    const repo = new FakeCatalogRepository();
+    const mock = new MockSupplierAdapter();
+    let includeSecond = true;
+
+    const batchAdapter: SupplierAdapter = {
+      ...mock,
+      code: "batch_mock",
+      name: "Batch Mock",
+      checkHealth: () => mock.checkHealth(),
+      getAccountBalance: () => mock.getAccountBalance(),
+      getCategoryOffers: (id) => mock.getCategoryOffers(id),
+      submitFulfillment: (req) => mock.submitFulfillment(req),
+      getFulfillmentStatus: (id) => mock.getFulfillmentStatus(id),
+      verifyWebhookSignature: (p, s) => mock.verifyWebhookSignature(p, s),
+      async listCatalogCategories() {
+        const items = [
+          {
+            externalCategoryId: "mlbb_global",
+            brand: "Mobile Legends",
+            name: "Mobile Legends (Old)",
+            region: "GLOBAL",
+            deliveryMode: "INSTANT" as const,
+            productType: "GAME_TOPUP" as const,
+            imageUrl: null,
+            note: null,
+          },
+          {
+            externalCategoryId: "mlbb_global",
+            brand: "Mobile Legends",
+            name: "Mobile Legends (Latest)",
+            region: "GLOBAL",
+            deliveryMode: "INSTANT" as const,
+            productType: "GAME_TOPUP" as const,
+            imageUrl: null,
+            note: null,
+          },
+        ];
+        if (includeSecond) {
+          items.push({
+            externalCategoryId: "removed_game",
+            brand: "Removed",
+            name: "Removed Game",
+            region: "GLOBAL",
+            deliveryMode: "INSTANT",
+            productType: "GAME_TOPUP",
+            imageUrl: null,
+            note: null,
+          });
+        }
+        return items;
+      },
+    };
+
+    const suppliers = new SupplierRegistry().register(batchAdapter);
+    const syncService = new CatalogSyncService({ repo, suppliers });
+
+    const run1 = await syncService.syncCatalog({
+      supplierCode: "batch_mock",
+      scope: "BRANDS",
+      triggeredBy: "ADMIN",
+    });
+    expect(run1.productsUpserted).toBe(2);
+    const mlbb = await repo.getProductByExternalCategory("batch_mock", "mlbb_global");
+    expect(mlbb?.name).toBe("Mobile Legends (Latest)");
+
+    includeSecond = false;
+    await syncService.syncCatalog({
+      supplierCode: "batch_mock",
+      scope: "BRANDS",
+      triggeredBy: "ADMIN",
+    });
+    const removed = await repo.getProductByExternalCategory("batch_mock", "removed_game");
+    expect(removed?.supplierActive).toBe(false);
+  });
 });

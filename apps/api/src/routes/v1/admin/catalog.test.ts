@@ -119,4 +119,92 @@ describe("Admin Catalog API (/api/v1/admin)", () => {
     const runsJson = (await runsRes.json()) as { data: unknown[] };
     expect(runsJson.data.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("supports atomic bulk pause and selective activation of offers", async () => {
+    const { app } = createTestApp();
+    const adminHeaders = {
+      "x-test-role": "ADMIN",
+      "content-type": "application/json",
+    };
+
+    await app.request("/api/v1/admin/exchange-rates", {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        baseCurrency: "USD",
+        quoteCurrency: "MMK",
+        rateScaled4: 45_000_000,
+      }),
+    });
+
+    await app.request("/api/v1/admin/suppliers/mock/sync", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        scope: "CATEGORY_OFFERS",
+        externalCategoryId: "mlbb_global",
+        autoPublishNew: true,
+      }),
+    });
+
+    const listRes = await app.request("/api/v1/admin/catalog/products", {
+      headers: { "x-test-role": "ADMIN" },
+    });
+    const listJson = (await listRes.json()) as {
+      data: {
+        items: Array<{
+          id: string;
+          slug: string;
+          offers: Array<{ id: string; externalOfferId: string; isPublished: boolean }>;
+        }>;
+      };
+    };
+    const mlbb = listJson.data.items[0]!;
+    expect(mlbb.offers.length).toBeGreaterThanOrEqual(2);
+
+    // Pause all offers -> public product should expose 0 offers
+    const pauseAllRes = await app.request(
+      `/api/v1/admin/catalog/products/${mlbb.id}/offers/bulk-visibility`,
+      {
+        method: "PATCH",
+        headers: adminHeaders,
+        body: JSON.stringify({ isPublished: false }),
+      },
+    );
+    expect(pauseAllRes.status).toBe(200);
+
+    const publicAfterPause = (await (
+      await app.request(`/api/v1/catalog/products/${mlbb.slug}`)
+    ).json()) as { data: { offers: Array<{ id: string }> } };
+    expect(publicAfterPause.data.offers).toHaveLength(0);
+
+    // Activate ONLY weekly_diamond_pass
+    const weekly = mlbb.offers.find((o) => o.externalOfferId === "weekly_diamond_pass")!;
+    const activateOneRes = await app.request(
+      `/api/v1/admin/catalog/products/${mlbb.id}/offers/bulk-visibility`,
+      {
+        method: "PATCH",
+        headers: adminHeaders,
+        body: JSON.stringify({ isPublished: true, offerIds: [weekly.id] }),
+      },
+    );
+    expect(activateOneRes.status).toBe(200);
+
+    const publicAfterActivateOne = (await (
+      await app.request(`/api/v1/catalog/products/${mlbb.slug}`)
+    ).json()) as { data: { offers: Array<{ id: string }> } };
+    expect(publicAfterActivateOne.data.offers).toHaveLength(1);
+    expect(publicAfterActivateOne.data.offers[0]?.id).toBe(weekly.id);
+
+    // Missing product returns 404
+    const notFoundRes = await app.request(
+      "/api/v1/admin/catalog/products/does-not-exist/offers/bulk-visibility",
+      {
+        method: "PATCH",
+        headers: adminHeaders,
+        body: JSON.stringify({ isPublished: false }),
+      },
+    );
+    expect(notFoundRes.status).toBe(404);
+  });
 });

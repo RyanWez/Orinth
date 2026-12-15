@@ -111,6 +111,18 @@ describe("MediaService & LocalDiskMediaStorage", () => {
   it("mirrors valid remote images and rejects SSRF, invalid content, or oversized streams", async () => {
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
+      if (url.includes("redirect-to-local.png")) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "http://127.0.0.1/secret.png" },
+        });
+      }
+      if (url.includes("redirect-to-valid.png")) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://cdn.supplier.example/valid-cover.png" },
+        });
+      }
       if (url.includes("valid-cover.png")) {
         return new Response(PNG_HEADER, {
           status: 200,
@@ -149,6 +161,21 @@ describe("MediaService & LocalDiskMediaStorage", () => {
     await expect(
       service.mirrorRemoteImage({ remoteUrl: "https://cdn.supplier.example/spoof.png" }),
     ).rejects.toBeInstanceOf(ValidationError);
+
+    await expect(
+      service.mirrorRemoteImage({
+        remoteUrl: "https://cdn.supplier.example/redirect-to-local.png",
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const redirected = await service.mirrorRemoteImage({
+      remoteUrl: "https://cdn.supplier.example/redirect-to-valid.png",
+      folder: "custom",
+      filenameHint: "redirected",
+    });
+    expect(redirected.url.startsWith("https://cdn.orinth.example/media/custom/redirected-")).toBe(
+      true,
+    );
   });
 
   it("mirrors supplier covers in CatalogSyncService and never persists raw supplier URLs on failure", async () => {

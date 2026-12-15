@@ -2,16 +2,8 @@
 
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import {
-  Activity,
-  CheckCircle2,
-  Coins,
-  Gauge,
-  RefreshCw,
-  Server,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
+import { Activity, Coins, Gauge, RefreshCw, Server, Sparkles } from "lucide-react";
+import { motion } from "motion/react";
 import {
   Badge,
   Button,
@@ -20,6 +12,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  useToast,
   cn,
 } from "@orinth/ui";
 import type { SupplierSyncRunDto, SyncScope } from "@orinth/types";
@@ -79,6 +72,7 @@ function MeterBar({
 }
 
 export function SuppliersPanel() {
+  const toast = useToast();
   const {
     suppliers,
     syncRuns,
@@ -91,9 +85,6 @@ export function SuppliersPanel() {
   } = useAdminWorkspace();
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
-    null,
-  );
 
   const publishedCount = useMemo(
     () => products.filter((product) => product.isPublished && product.supplierActive).length,
@@ -112,15 +103,11 @@ export function SuppliersPanel() {
 
   const handleHealthCheck = async () => {
     setBusyAction("health");
-    setFeedback(null);
     try {
       await refreshWorkspace(true);
-      setFeedback({ kind: "success", text: "Live supplier health and balances refreshed." });
+      toast.success("Live supplier health and balances refreshed.");
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Failed to check supplier health.",
-      });
+      toast.error(error instanceof Error ? error.message : "Failed to check supplier health.");
     } finally {
       setBusyAction(null);
     }
@@ -130,21 +117,16 @@ export function SuppliersPanel() {
     const actionKey = `${supplierCode}:${scope}`;
     setBusyAction(actionKey);
     setSelectedSyncSupplierCode(supplierCode);
-    setFeedback(null);
     try {
       const run = await syncSupplier(supplierCode, {
         scope,
         autoPublishNew: false,
       });
-      setFeedback({
-        kind: "success",
-        text: `${supplierCode} (${scope}) completed: ${run.productsUpserted} products, ${run.offersUpserted} offers upserted.`,
-      });
+      toast.success(
+        `${supplierCode} (${scope}) completed: ${run.productsUpserted} products, ${run.offersUpserted} offers upserted.`,
+      );
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: error instanceof Error ? error.message : `Sync failed for ${supplierCode}.`,
-      });
+      toast.error(error instanceof Error ? error.message : `Sync failed for ${supplierCode}.`);
     } finally {
       setBusyAction(null);
     }
@@ -233,7 +215,7 @@ export function SuppliersPanel() {
     <div className="space-y-6">
       {/* KPI Summary Strip */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card>
+        <Card className="hover:border-primary/35 transition-colors">
           <CardContent className="flex items-center justify-between pt-6">
             <div>
               <p className="text-muted-foreground text-xs font-semibold uppercase">
@@ -249,7 +231,7 @@ export function SuppliersPanel() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-primary/35 transition-colors">
           <CardContent className="flex items-center justify-between pt-6">
             <div>
               <p className="text-muted-foreground text-xs font-semibold uppercase">
@@ -268,7 +250,7 @@ export function SuppliersPanel() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-primary/35 transition-colors">
           <CardContent className="flex items-center justify-between pt-6">
             <div>
               <p className="text-muted-foreground text-xs font-semibold uppercase">Total Offers</p>
@@ -282,7 +264,7 @@ export function SuppliersPanel() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-primary/35 transition-colors">
           <CardContent className="flex items-center justify-between pt-6">
             <div>
               <p className="text-muted-foreground text-xs font-semibold uppercase">USD → MMK</p>
@@ -296,25 +278,6 @@ export function SuppliersPanel() {
           </CardContent>
         </Card>
       </section>
-
-      {feedback && (
-        <div
-          role="status"
-          className={cn(
-            "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium",
-            feedback.kind === "success"
-              ? "border-instant/30 bg-instant-soft text-instant-foreground"
-              : "border-destructive/30 bg-destructive/10 text-destructive",
-          )}
-        >
-          {feedback.kind === "success" ? (
-            <CheckCircle2 className="size-4 shrink-0" />
-          ) : (
-            <ShieldAlert className="size-4 shrink-0" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      )}
 
       {/* Supplier Cards */}
       <section className="space-y-4">
@@ -345,7 +308,10 @@ export function SuppliersPanel() {
             const publishedBusy = busyAction === `${sup.code}:PUBLISHED_OFFERS`;
 
             return (
-              <Card key={sup.code} className="flex flex-col justify-between">
+              <Card
+                key={sup.code}
+                className="hover:border-primary/35 flex flex-col justify-between transition-colors"
+              >
                 <CardHeader>
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -462,13 +428,21 @@ export function SuppliersPanel() {
                   type="button"
                   onClick={() => setSelectedSyncSupplierCode(sup.code)}
                   className={cn(
-                    "cursor-pointer rounded-full px-3 py-1 font-mono text-xs font-semibold transition-colors",
+                    "relative cursor-pointer rounded-full px-3 py-1 font-mono text-xs font-semibold transition-colors",
                     active
-                      ? "bg-primary text-primary-foreground"
+                      ? "text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {sup.code}
+                  {active && (
+                    <motion.span
+                      layoutId="sync-runs-supplier-pill"
+                      transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                      className="bg-primary absolute inset-0 rounded-full shadow-xs"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{sup.code}</span>
                 </button>
               );
             })}

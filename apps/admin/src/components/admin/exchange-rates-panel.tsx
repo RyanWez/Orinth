@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Calculator, CheckCircle2, Save, ShieldAlert } from "lucide-react";
+import { Calculator, Save } from "lucide-react";
 import {
   Badge,
   Button,
@@ -11,6 +11,12 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  useToast,
   cn,
 } from "@orinth/ui";
 import {
@@ -72,6 +78,7 @@ function RateEditorCard({
     roundingStepMinor: number;
   }) => Promise<void>;
 }) {
+  const toast = useToast();
   const [rateInput, setRateInput] = useState(() =>
     existing ? formatRateScaled4(existing.rateScaled4).replace(/,/g, "") : "",
   );
@@ -79,27 +86,17 @@ function RateEditorCard({
     String(existing?.roundingStepMinor ?? DEFAULT_CURRENCY_ROUNDING_STEPS[currency]),
   );
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
-    null,
-  );
 
   const handleSave = async () => {
-    setFeedback(null);
     const rateScaled4 = parseDecimalToScaled4(rateInput);
     if (rateScaled4 === null) {
-      setFeedback({
-        kind: "error",
-        text: "Enter a valid positive rate (up to 4 decimal places).",
-      });
+      toast.error("Enter a valid positive rate (up to 4 decimal places).");
       return;
     }
 
     const roundingStepMinor = Number(stepInput.trim());
     if (!Number.isSafeInteger(roundingStepMinor) || roundingStepMinor <= 0) {
-      setFeedback({
-        kind: "error",
-        text: "Rounding step must be a positive whole minor-unit integer.",
-      });
+      toast.error("Rounding step must be a positive whole minor-unit integer.");
       return;
     }
 
@@ -111,12 +108,9 @@ function RateEditorCard({
         rateScaled4,
         roundingStepMinor,
       });
-      setFeedback({ kind: "success", text: `Saved USD → ${currency} rate.` });
+      toast.success(`Saved USD → ${currency} rate.`);
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Failed to save rate.",
-      });
+      toast.error(error instanceof Error ? error.message : "Failed to save rate.");
     } finally {
       setSaving(false);
     }
@@ -177,25 +171,6 @@ function RateEditorCard({
             />
           </div>
         </div>
-
-        {feedback && (
-          <div
-            role="status"
-            className={cn(
-              "flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold",
-              feedback.kind === "success"
-                ? "border-instant/30 bg-instant-soft text-instant-foreground"
-                : "border-destructive/30 bg-destructive/10 text-destructive",
-            )}
-          >
-            {feedback.kind === "success" ? (
-              <CheckCircle2 className="size-3.5 shrink-0" />
-            ) : (
-              <ShieldAlert className="size-3.5 shrink-0" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <span className="text-muted-foreground font-mono text-[11px]">
@@ -307,17 +282,20 @@ export function ExchangeRatesPanel() {
               >
                 Target Currency
               </label>
-              <select
-                id="sim-currency-select"
+              <Select
                 value={simCurrency}
-                onChange={(e) => setSimCurrency(e.target.value as CurrencyCode)}
-                className="border-input bg-background text-foreground h-9 w-full rounded-md border px-3 text-sm font-medium"
+                onValueChange={(value) => setSimCurrency(value as CurrencyCode)}
               >
-                <option value="MMK">MMK (Kyat)</option>
-                <option value="THB">THB (Baht)</option>
-                <option value="SGD">SGD (Dollar)</option>
-                <option value="USD">USD (Dollar)</option>
-              </select>
+                <SelectTrigger id="sim-currency-select" className="h-9 text-sm">
+                  <SelectValue placeholder="Select currency" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MMK">MMK (Kyat)</SelectItem>
+                  <SelectItem value="THB">THB (Baht)</SelectItem>
+                  <SelectItem value="SGD">SGD (Dollar)</SelectItem>
+                  <SelectItem value="USD">USD (Dollar)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">

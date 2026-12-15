@@ -3,6 +3,7 @@ import {
   DEFAULT_CURRENCY_ROUNDING_STEPS,
   type AdminOfferDto,
   type AdminProductDto,
+  type BulkUpdateOfferVisibilityBody,
   type CurrencyCode,
   type ExchangeRateDto,
   type ListAdminProductsQuery,
@@ -301,6 +302,21 @@ export class CatalogService {
     }
 
     return mapAdminOfferToDto(updated);
+  }
+
+  async bulkUpdateProductOfferVisibility(
+    productId: string,
+    body: BulkUpdateOfferVisibilityBody,
+  ): Promise<AdminProductDto> {
+    const updated = await this.deps.repo.bulkUpdateOfferVisibility(
+      productId,
+      body.isPublished,
+      body.offerIds,
+    );
+    if (!updated) {
+      throw new NotFoundError(`Catalog product "${productId}" not found`, { id: productId });
+    }
+    return mapAdminProductToDto(updated, true);
   }
 
   async listSuppliers(checkHealth = false): Promise<SupplierSummaryDto[]> {

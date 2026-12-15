@@ -298,12 +298,51 @@ export class MediaService {
   }
 
   async mirrorRemoteImage(input: MirrorRemoteImageInput): Promise<PutObjectResult> {
-    const parsedUrl = assertValidRemoteImageUrl(input.remoteUrl);
+    const MAX_REDIRECTS = 3;
+    let currentUrl = assertValidRemoteImageUrl(input.remoteUrl);
+    let response: Response | null = null;
 
-    const response = await this.fetchFn(parsedUrl.toString(), {
-      method: "GET",
-      signal: AbortSignal.timeout(this.remoteTimeoutMs),
-    });
+    for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount += 1) {
+      const candidate = await this.fetchFn(currentUrl.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(this.remoteTimeoutMs),
+      });
+
+      if (
+        candidate.status === 301 ||
+        candidate.status === 302 ||
+        candidate.status === 303 ||
+        candidate.status === 307 ||
+        candidate.status === 308
+      ) {
+        const location = candidate.headers.get("location");
+        await candidate.body?.cancel().catch(() => undefined);
+        if (!location) {
+          throw new ValidationError("Remote image redirect missing location header", {
+            status: candidate.status,
+          });
+        }
+        if (redirectCount === MAX_REDIRECTS) {
+          throw new ValidationError("Remote image exceeded maximum redirect limit");
+        }
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          throw new ValidationError("Invalid redirect target URL", { location });
+        }
+        currentUrl = assertValidRemoteImageUrl(nextUrl.toString());
+        continue;
+      }
+
+      response = candidate;
+      break;
+    }
+
+    if (!response) {
+      throw new ValidationError("Remote image request did not return a response");
+    }
 
     if (!response.ok) {
       throw new ValidationError(`Remote image request failed with status ${response.status}`, {

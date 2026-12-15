@@ -1,7 +1,12 @@
 import path from "node:path";
 import { Hono } from "hono";
 import { MAX_MEDIA_IMAGE_BYTES, ValidationError, type MediaService } from "@orinth/core";
-import type { ApiSuccessResponse, MediaUploadResponseDto } from "@orinth/types";
+import {
+  ImportRemoteMediaBodySchema,
+  type ApiSuccessResponse,
+  type MediaUploadResponseDto,
+} from "@orinth/types";
+import { zValidate } from "../../../lib/validate";
 import { requireRoles, type AuthEnv, type SessionResolver } from "../../../middleware/auth";
 
 const ALLOWED_UPLOAD_FOLDERS = new Set(["games", "custom", "slips"]);
@@ -92,6 +97,26 @@ export function createAdminMediaRouter(deps: AdminMediaRouterDeps) {
       },
     };
     return c.json(body, 200);
+  });
+
+  router.post("/import-url", zValidate("json", ImportRemoteMediaBodySchema), async (c) => {
+    const body = c.req.valid("json");
+    const imported = await deps.mediaService.mirrorRemoteImage({
+      remoteUrl: body.url,
+      folder: body.folder,
+      filenameHint: body.filenameHint,
+    });
+
+    const response: ApiSuccessResponse<MediaUploadResponseDto> = {
+      ok: true,
+      data: {
+        key: imported.key,
+        url: imported.url,
+        contentType: imported.contentType,
+        size: imported.size,
+      },
+    };
+    return c.json(response, 200);
   });
 
   return router;

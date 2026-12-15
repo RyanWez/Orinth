@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { CheckCircle2, RefreshCw, ShieldAlert, X, XCircle } from "lucide-react";
-import { Badge, Button, Input, cn } from "@orinth/ui";
+import { CheckCircle2, RefreshCw, X, XCircle } from "lucide-react";
+import { Badge, Button, Input, useToast, cn } from "@orinth/ui";
 import type { AdminOrderDto } from "@orinth/types";
+import { closeAnimatedDialog } from "@/lib/dialog-motion";
 import { formatMoney, formatUsd4 } from "@/lib/pricing-preview";
 import { useAdminWorkspace } from "@/providers/admin-workspace-provider";
 
@@ -29,32 +30,43 @@ export function OrderReviewDialog({ order, onClose }: OrderReviewDialogProps) {
     }
   }, [order]);
 
+  const requestClose = () => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      onClose();
+      return;
+    }
+    void closeAnimatedDialog(dialog, onClose);
+  };
+
   return (
     <dialog
       ref={dialogRef}
       id="order-review-dialog"
       aria-labelledby="order-review-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
+      }}
       onClose={onClose}
       onClick={(event) => {
         if (event.target === dialogRef.current) {
-          onClose();
+          requestClose();
         }
       }}
-      className="bg-card text-foreground border-border m-auto max-h-[90vh] w-[min(96vw,56rem)] overflow-hidden rounded-2xl border p-0 shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-xs"
+      className="orinth-dialog bg-card text-foreground border-border m-auto max-h-[90vh] w-[min(96vw,56rem)] overflow-hidden rounded-2xl border p-0 shadow-2xl"
     >
-      {order && <OrderReviewContent key={order.id} order={order} onClose={onClose} />}
+      {order && <OrderReviewContent key={order.id} order={order} onClose={requestClose} />}
     </dialog>
   );
 }
 
 function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose: () => void }) {
+  const toast = useToast();
   const { reviewPayment, retryFulfillment } = useAdminWorkspace();
 
   const [reviewNote, setReviewNote] = useState(() => order.paymentSubmission?.reviewNote ?? "");
   const [busyAction, setBusyAction] = useState<"APPROVE" | "REJECT" | "RETRY" | null>(null);
-  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
-    null,
-  );
 
   const sub = order.paymentSubmission;
   const ful = order.fulfillment;
@@ -64,24 +76,18 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
 
   const handleReview = async (decision: "APPROVE" | "REJECT") => {
     setBusyAction(decision);
-    setFeedback(null);
     try {
       await reviewPayment(order.id, {
         decision,
         reviewNote: reviewNote.trim() ? reviewNote.trim() : undefined,
       });
-      setFeedback({
-        kind: "success",
-        text:
-          decision === "APPROVE"
-            ? "Payment slip approved and fulfillment queued."
-            : "Payment slip rejected. Customer can upload a new proof.",
-      });
+      toast.success(
+        decision === "APPROVE"
+          ? "Payment slip approved and fulfillment queued."
+          : "Payment slip rejected. Customer can upload a new proof.",
+      );
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Failed to review payment slip.",
-      });
+      toast.error(error instanceof Error ? error.message : "Failed to review payment slip.");
     } finally {
       setBusyAction(null);
     }
@@ -89,18 +95,11 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
 
   const handleRetry = async () => {
     setBusyAction("RETRY");
-    setFeedback(null);
     try {
       await retryFulfillment(order.id);
-      setFeedback({
-        kind: "success",
-        text: "Fulfillment re-queued for processing.",
-      });
+      toast.success("Fulfillment re-queued for processing.");
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Failed to retry fulfillment.",
-      });
+      toast.error(error instanceof Error ? error.message : "Failed to retry fulfillment.");
     } finally {
       setBusyAction(null);
     }
@@ -148,25 +147,6 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
-        {feedback && (
-          <div
-            role="status"
-            className={cn(
-              "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold",
-              feedback.kind === "success"
-                ? "border-instant/30 bg-instant-soft text-instant-foreground"
-                : "border-destructive/30 bg-destructive/10 text-destructive",
-            )}
-          >
-            {feedback.kind === "success" ? (
-              <CheckCircle2 className="size-4 shrink-0" />
-            ) : (
-              <ShieldAlert className="size-4 shrink-0" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
-
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {/* Left: Payment Slip Proof */}
           <div className="border-border bg-secondary/40 space-y-3 rounded-xl border p-4">

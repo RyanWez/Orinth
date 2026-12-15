@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowRightLeft,
   Boxes,
-  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -16,6 +15,7 @@ import {
   ShoppingBag,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Badge,
   Button,
@@ -28,6 +28,7 @@ import {
   cn,
 } from "@orinth/ui";
 import { useAdminWorkspace } from "@/providers/admin-workspace-provider";
+import { AdminRouteSkeleton } from "./admin-skeletons";
 import { ThemeToggle } from "./theme-toggle";
 
 interface NavItem {
@@ -66,18 +67,18 @@ const NAV_ITEMS: readonly NavItem[] = [
   },
 ];
 
-export interface AdminShellProps {
-  title: string;
-  description: string;
-  actions?: ReactNode;
-  children: ReactNode;
-}
-
-export function AdminShell({ title, description, actions, children }: AdminShellProps) {
+export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mode, isPreview, sessionUser, pendingSlipCount, refreshWorkspace, signOut } =
-    useAdminWorkspace();
+  const {
+    mode,
+    isPreview,
+    isRefreshing,
+    sessionUser,
+    pendingSlipCount,
+    refreshWorkspace,
+    signOut,
+  } = useAdminWorkspace();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const loginHref =
@@ -89,83 +90,96 @@ export function AdminShell({ title, description, actions, children }: AdminShell
     }
   }, [loginHref, mode, router]);
 
-  const renderNavLinks = (onNavigate?: () => void) => (
-    <nav aria-label="Admin Navigation" className="flex flex-col gap-1">
-      {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const isActive = !item.disabled && pathname === item.href;
-        const dynamicBadge =
-          item.href === "/orders" && pendingSlipCount > 0
-            ? String(pendingSlipCount)
-            : item.badgeText;
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen]);
 
-        if (item.disabled) {
-          return (
-            <div
-              key={item.id}
-              aria-disabled="true"
-              className="text-muted-foreground/65 flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium"
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
-              </span>
-              {dynamicBadge && (
-                <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                  {dynamicBadge}
-                </Badge>
-              )}
-            </div>
-          );
-        }
+  const renderNavLinks = (options?: { mobile?: boolean; onNavigate?: () => void }) => {
+    const mobile = options?.mobile ?? false;
+    const pillLayoutId = mobile ? "admin-mobile-sidebar-pill" : "admin-desktop-sidebar-pill";
 
-        return (
-          <Link
-            key={item.id}
-            id={item.id}
-            href={item.href}
-            onClick={onNavigate}
-            className={cn(
-              "focus-visible:ring-ring/50 flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors outline-none focus-visible:ring-[3px]",
-              isActive
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
-              <span>{item.label}</span>
-            </span>
-            {dynamicBadge && (
-              <Badge
-                variant={isActive ? "secondary" : "outline"}
-                className={cn(
-                  "font-mono text-[10px]",
-                  !isActive && "bg-coral-soft text-coral-foreground border-transparent",
-                )}
-              >
-                {dynamicBadge}
-              </Badge>
-            )}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-
-  if (mode === "loading" || mode === "auth_required") {
     return (
-      <div className="bg-background text-foreground flex min-h-screen flex-col items-center justify-center gap-3 px-4">
-        <OrinthLogo size="lg" alt="Orinth" />
-        <div className="text-muted-foreground flex items-center gap-2 text-sm font-medium">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          <span>
-            {mode === "auth_required" ? "Redirecting to sign in..." : "Loading console..."}
-          </span>
-        </div>
-      </div>
+      <nav aria-label="Admin Navigation" className="flex flex-col gap-1">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive = !item.disabled && pathname === item.href;
+          const dynamicBadge =
+            item.href === "/orders" && pendingSlipCount > 0
+              ? String(pendingSlipCount)
+              : item.badgeText;
+
+          if (item.disabled) {
+            return (
+              <div
+                key={item.id}
+                aria-disabled="true"
+                className="text-muted-foreground/65 flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </span>
+                {dynamicBadge && (
+                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                    {dynamicBadge}
+                  </Badge>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <Link
+              key={item.id}
+              id={mobile ? `${item.id}-mobile` : item.id}
+              href={item.href}
+              onClick={options?.onNavigate}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "focus-visible:ring-ring/50 relative flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors outline-none focus-visible:ring-[3px] motion-safe:active:scale-[0.98]",
+                isActive
+                  ? "text-primary-foreground"
+                  : "text-muted-foreground hover:bg-secondary/80 hover:text-foreground",
+              )}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId={pillLayoutId}
+                  transition={{ type: "spring", stiffness: 460, damping: 34, mass: 0.7 }}
+                  className="bg-primary absolute inset-0 rounded-xl shadow-xs"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10 flex w-full items-center justify-between gap-2">
+                <span className="flex items-center gap-2.5">
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </span>
+                {dynamicBadge && (
+                  <Badge
+                    variant={isActive ? "secondary" : "outline"}
+                    className={cn(
+                      "font-mono text-[10px]",
+                      !isActive && "bg-coral-soft text-coral-foreground border-transparent",
+                    )}
+                  >
+                    {dynamicBadge}
+                  </Badge>
+                )}
+              </span>
+            </Link>
+          );
+        })}
+      </nav>
     );
-  }
+  };
 
   if (mode === "forbidden") {
     return (
@@ -213,8 +227,11 @@ export function AdminShell({ title, description, actions, children }: AdminShell
 
   return (
     <div className="bg-background text-foreground flex min-h-screen">
-      {/* Desktop Sidebar */}
-      <aside className="border-border bg-card hidden w-64 shrink-0 flex-col justify-between border-r p-4 lg:flex">
+      {/* Sticky Desktop Sidebar */}
+      <aside
+        aria-label="Desktop Navigation"
+        className="border-border bg-card sticky top-0 hidden h-dvh w-64 shrink-0 flex-col justify-between overflow-y-auto overscroll-contain border-r p-4 lg:flex"
+      >
         <div className="space-y-6">
           <Link
             href="/"
@@ -229,75 +246,95 @@ export function AdminShell({ title, description, actions, children }: AdminShell
             </span>
           </Link>
 
-          {renderNavLinks()}
+          {renderNavLinks({ mobile: false })}
         </div>
 
         <div className="border-border bg-secondary/70 space-y-2 rounded-xl border p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground font-semibold">Operator</span>
             <Badge variant="outline" className="font-mono text-[10px] uppercase">
-              {sessionUser?.role ?? "GUEST"}
+              {sessionUser?.role ?? (mode === "loading" ? "..." : "GUEST")}
             </Badge>
           </div>
           <p className="text-foreground truncate font-medium">
-            {sessionUser ? sessionUser.email : "Not signed in"}
+            {sessionUser
+              ? sessionUser.email
+              : mode === "loading"
+                ? "Verifying session..."
+                : "Not signed in"}
           </p>
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="border-border bg-card relative z-10 flex w-72 max-w-[85vw] flex-col justify-between border-r p-4 shadow-xl">
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <Link
-                  href="/"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2.5"
-                >
-                  <OrinthLogo size="md" />
-                  <span className="flex flex-col">
-                    <span className="text-base leading-tight font-extrabold tracking-tight">
-                      Orinth
+      {/* Animated Mobile Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.aside
+              initial={{ x: -288 }}
+              animate={{ x: 0 }}
+              exit={{ x: -288 }}
+              transition={{ type: "spring", stiffness: 400, damping: 36 }}
+              className="border-border bg-card relative z-10 flex h-dvh w-72 max-w-[85vw] flex-col justify-between overflow-y-auto overscroll-contain border-r p-4 shadow-xl"
+            >
+              <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <Link
+                    href="/"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2.5"
+                  >
+                    <OrinthLogo size="md" />
+                    <span className="flex flex-col">
+                      <span className="text-base leading-tight font-extrabold tracking-tight">
+                        Orinth
+                      </span>
+                      <span className="text-muted-foreground font-mono text-[10px] font-semibold tracking-wider uppercase">
+                        Operations
+                      </span>
                     </span>
-                    <span className="text-muted-foreground font-mono text-[10px] font-semibold tracking-wider uppercase">
-                      Operations
-                    </span>
-                  </span>
-                </Link>
-                <Button
-                  id="admin-mobile-menu-close"
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Close navigation menu"
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  <X className="size-4" />
-                </Button>
+                  </Link>
+                  <Button
+                    id="admin-mobile-menu-close"
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Close navigation menu"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </div>
+                {renderNavLinks({ mobile: true, onNavigate: () => setMobileMenuOpen(false) })}
               </div>
-              {renderNavLinks(() => setMobileMenuOpen(false))}
-            </div>
-            <div className="border-border bg-secondary/70 space-y-2 rounded-xl border p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground font-semibold">Operator</span>
-                <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                  {sessionUser?.role ?? "GUEST"}
-                </Badge>
+              <div className="border-border bg-secondary/70 space-y-2 rounded-xl border p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground font-semibold">Operator</span>
+                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                    {sessionUser?.role ?? (mode === "loading" ? "..." : "GUEST")}
+                  </Badge>
+                </div>
+                <p className="text-foreground truncate font-medium">
+                  {sessionUser
+                    ? sessionUser.email
+                    : mode === "loading"
+                      ? "Verifying session..."
+                      : "Not signed in"}
+                </p>
               </div>
-              <p className="text-foreground truncate font-medium">
-                {sessionUser ? sessionUser.email : "Not signed in"}
-              </p>
-            </div>
-          </aside>
-        </div>
-      )}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -316,12 +353,23 @@ export function AdminShell({ title, description, actions, children }: AdminShell
                 <Menu className="size-4" />
               </Button>
 
+              {mode === "loading" && (
+                <span className="bg-secondary text-muted-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
+                  <span
+                    className="bg-primary size-1.5 animate-pulse rounded-full"
+                    aria-hidden="true"
+                  />
+                  Connecting...
+                </span>
+              )}
+
               {mode === "live" && (
                 <span className="bg-instant-soft text-instant-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
                   <span className="bg-instant size-1.5 rounded-full" aria-hidden="true" />
                   Live API
                 </span>
               )}
+
               {isPreview && (
                 <div className="flex items-center gap-2">
                   <span className="bg-coral-soft text-coral-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap">
@@ -367,18 +415,32 @@ export function AdminShell({ title, description, actions, children }: AdminShell
               )}
             </div>
           </div>
+
+          {isRefreshing && (
+            <div
+              role="status"
+              aria-label="Refreshing workspace data"
+              className="bg-primary/15 pointer-events-none absolute right-0 bottom-0 left-0 h-0.5 overflow-hidden"
+            >
+              <div className="orinth-progress-bar bg-primary h-full w-1/3 rounded-full" />
+            </div>
+          )}
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
-              <p className="text-muted-foreground max-w-2xl text-sm">{description}</p>
-            </div>
-            {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-          </div>
-
-          {children}
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+          {mode === "loading" || mode === "auth_required" ? (
+            <AdminRouteSkeleton pathname={pathname} />
+          ) : (
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
+            >
+              {children}
+            </motion.div>
+          )}
         </main>
       </div>
     </div>
