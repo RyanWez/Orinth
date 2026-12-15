@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowRightLeft,
   Boxes,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -14,7 +15,6 @@ import {
   Server,
   ShoppingBag,
   X,
-  Zap,
 } from "lucide-react";
 import {
   Badge,
@@ -24,6 +24,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  OrinthLogo,
   cn,
 } from "@orinth/ui";
 import { useAdminWorkspace } from "@/providers/admin-workspace-provider";
@@ -74,9 +75,19 @@ export interface AdminShellProps {
 
 export function AdminShell({ title, description, actions, children }: AdminShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const { mode, isPreview, sessionUser, pendingSlipCount, refreshWorkspace, signOut } =
     useAdminWorkspace();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const loginHref =
+    pathname && pathname !== "/" ? `/login?next=${encodeURIComponent(pathname)}` : "/login";
+
+  useEffect(() => {
+    if (mode === "auth_required") {
+      router.replace(loginHref);
+    }
+  }, [loginHref, mode, router]);
 
   const renderNavLinks = (onNavigate?: () => void) => (
     <nav aria-label="Admin Navigation" className="flex flex-col gap-1">
@@ -142,6 +153,64 @@ export function AdminShell({ title, description, actions, children }: AdminShell
     </nav>
   );
 
+  if (mode === "loading" || mode === "auth_required") {
+    return (
+      <div className="bg-background text-foreground flex min-h-screen flex-col items-center justify-center gap-3 px-4">
+        <OrinthLogo size="lg" alt="Orinth" />
+        <div className="text-muted-foreground flex items-center gap-2 text-sm font-medium">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          <span>
+            {mode === "auth_required" ? "Redirecting to sign in..." : "Loading console..."}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === "forbidden") {
+    return (
+      <div className="bg-background text-foreground flex min-h-screen flex-col">
+        <header className="border-border border-b">
+          <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
+            <div className="flex items-center gap-2.5">
+              <OrinthLogo size="md" />
+              <span className="text-base font-extrabold tracking-tight">Orinth Operations</span>
+            </div>
+            <ThemeToggle />
+          </div>
+        </header>
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <Lock className="text-primary size-4" />
+                <CardTitle>Admin Permission Required</CardTitle>
+              </div>
+              <CardDescription>
+                Your current account ({sessionUser?.email ?? "signed-in user"}) does not carry ADMIN
+                or STAFF permissions.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-3">
+              <Button
+                id="admin-auth-gate-signout"
+                type="button"
+                onClick={() => {
+                  void signOut().then(() => {
+                    router.replace("/login");
+                  });
+                }}
+              >
+                <LogIn className="size-4" />
+                Switch Account
+              </Button>
+            </CardContent>
+          </Card>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-background text-foreground flex min-h-screen">
       {/* Desktop Sidebar */}
@@ -151,9 +220,7 @@ export function AdminShell({ title, description, actions, children }: AdminShell
             href="/"
             className="focus-visible:ring-ring/50 flex items-center gap-2.5 rounded-xl px-1 py-1 outline-none focus-visible:ring-[3px]"
           >
-            <span className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-xl shadow-xs">
-              <Zap className="size-4.5 fill-current" aria-hidden="true" />
-            </span>
+            <OrinthLogo size="md" />
             <span className="flex flex-col">
               <span className="text-base leading-tight font-extrabold tracking-tight">Orinth</span>
               <span className="text-muted-foreground font-mono text-[10px] font-semibold tracking-wider uppercase">
@@ -194,9 +261,7 @@ export function AdminShell({ title, description, actions, children }: AdminShell
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5"
                 >
-                  <span className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-xl shadow-xs">
-                    <Zap className="size-4.5 fill-current" aria-hidden="true" />
-                  </span>
+                  <OrinthLogo size="md" />
                   <span className="flex flex-col">
                     <span className="text-base leading-tight font-extrabold tracking-tight">
                       Orinth
@@ -276,11 +341,6 @@ export function AdminShell({ title, description, actions, children }: AdminShell
                   </Button>
                 </div>
               )}
-              {mode === "loading" && (
-                <span className="bg-secondary text-muted-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold">
-                  Connecting...
-                </span>
-              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -318,45 +378,7 @@ export function AdminShell({ title, description, actions, children }: AdminShell
             {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
           </div>
 
-          {mode === "auth_required" || mode === "forbidden" ? (
-            <Card className="max-w-lg">
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Lock className="text-primary size-4" />
-                  <CardTitle>
-                    {mode === "forbidden"
-                      ? "Admin Permission Required"
-                      : "Sign in to Orinth Operations"}
-                  </CardTitle>
-                </div>
-                <CardDescription>
-                  {mode === "forbidden"
-                    ? "Your current account does not carry ADMIN or STAFF permissions."
-                    : "The live Orinth API requires an authenticated ADMIN or STAFF session."}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-wrap items-center gap-3">
-                <Button id="admin-auth-gate-signin" asChild>
-                  <Link href="/login">
-                    <LogIn className="size-4" />
-                    Go to Admin Sign In
-                  </Link>
-                </Button>
-                {mode === "forbidden" && (
-                  <Button
-                    id="admin-auth-gate-signout"
-                    type="button"
-                    variant="outline"
-                    onClick={() => void signOut()}
-                  >
-                    Switch Account
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            children
-          )}
+          {children}
         </main>
       </div>
     </div>

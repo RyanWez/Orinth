@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Zap } from "lucide-react";
 import { motion } from "motion/react";
-import { cn } from "@orinth/ui";
+import { OrinthLogo, cn } from "@orinth/ui";
 import type { CurrencyCode } from "@orinth/types";
 import { useStorefrontCurrency } from "@/providers/currency-provider";
 import { ThemeToggle } from "./theme-toggle";
@@ -20,9 +19,7 @@ export function Navbar() {
           href="/"
           className="focus-visible:ring-ring/50 flex items-center gap-2.5 rounded-xl outline-none focus-visible:ring-[3px]"
         >
-          <span className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-xl shadow-xs">
-            <Zap className="size-4.5 fill-current" aria-hidden="true" />
-          </span>
+          <OrinthLogo size="md" />
           <span className="flex items-baseline gap-2">
             <span className="text-foreground text-lg font-extrabold tracking-tight">Orinth</span>
             <span className="bg-secondary text-muted-foreground hidden rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase sm:inline">

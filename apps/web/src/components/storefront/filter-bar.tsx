@@ -17,7 +17,7 @@ export interface FilterBarProps {
   activeFilter: CatalogFilterKey;
   onFilterChange: (key: CatalogFilterKey) => void;
   totalCount: number;
-  source: CatalogSource;
+  source: CatalogSource | null;
 }
 
 export function FilterBar({ activeFilter, onFilterChange, totalCount, source }: FilterBarProps) {

@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, LogIn, ShieldAlert, Zap } from "lucide-react";
+import { LogIn, ShieldAlert } from "lucide-react";
 import {
   Button,
   Card,
@@ -13,18 +12,31 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  OrinthLogo,
 } from "@orinth/ui";
 import { authClient } from "@/lib/auth-client";
 import { ThemeToggle } from "./theme-toggle";
 
 export function LoginView() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const sessionState = authClient.useSession();
+
+  const rawNext = searchParams.get("next");
+  const nextPath = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const user = sessionState.data?.user as { role?: string } | undefined;
+    if (user && (user.role === "ADMIN" || user.role === "STAFF")) {
+      router.replace(nextPath);
+    }
+  }, [nextPath, router, sessionState.data]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -48,7 +60,7 @@ export function LoginView() {
       }
 
       await queryClient.invalidateQueries({ queryKey: ["admin"] });
-      router.push("/");
+      router.push(nextPath);
       router.refresh();
     } catch (error) {
       setErrorMessage(
@@ -65,12 +77,10 @@ export function LoginView() {
     <div className="bg-background text-foreground flex min-h-screen flex-col">
       <header className="border-border border-b">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-xl shadow-xs">
-              <Zap className="size-4.5 fill-current" aria-hidden="true" />
-            </span>
+          <div className="flex items-center gap-2.5">
+            <OrinthLogo size="md" />
             <span className="text-base font-extrabold tracking-tight">Orinth Operations</span>
-          </Link>
+          </div>
           <ThemeToggle />
         </div>
       </header>
@@ -143,16 +153,6 @@ export function LoginView() {
                 {submitting ? "Signing in..." : "Sign In to Console"}
               </Button>
             </form>
-
-            <div className="border-border mt-5 border-t pt-4">
-              <Link
-                href="/"
-                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-xs font-medium"
-              >
-                <ArrowLeft className="size-3.5" />
-                Back to Operations Dashboard
-              </Link>
-            </div>
           </CardContent>
         </Card>
       </main>

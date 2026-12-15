@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { SearchX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@orinth/ui";
@@ -29,6 +29,7 @@ export function StorefrontHome() {
         featured: true,
         currency,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const catalogQuery = useQuery({
@@ -45,11 +46,12 @@ export function StorefrontHome() {
         featured: activeFilter === "FEATURED" ? true : undefined,
         currency,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const products = catalogQuery.data?.data.items ?? [];
   const totalCount = catalogQuery.data?.data.total ?? 0;
-  const source = catalogQuery.data?.source ?? "preview";
+  const source = catalogQuery.data?.source ?? null;
   const featuredProducts = featuredQuery.data?.data.items ?? [];
 
   const handleReset = () => {

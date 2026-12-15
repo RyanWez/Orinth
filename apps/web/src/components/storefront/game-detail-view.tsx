@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
@@ -70,15 +70,17 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
   const detailQuery = useQuery({
     queryKey: ["public-product-detail", slug, currency],
     queryFn: () => fetchPublicProductBySlug(slug, currency),
+    placeholderData: keepPreviousData,
   });
 
   const walletQuery = useQuery({
     queryKey: ["customer-wallet", currency],
     queryFn: () => fetchCustomerWallet(currency),
+    placeholderData: keepPreviousData,
   });
 
   const product = detailQuery.data?.data ?? null;
-  const source = detailQuery.data?.source ?? "preview";
+  const source = detailQuery.data?.source ?? null;
   const offers = product?.offers ?? [];
   const activeOffer = offers.find((o) => o.id === selectedOfferId) ?? offers[0] ?? null;
 
