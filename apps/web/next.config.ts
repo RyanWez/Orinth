@@ -5,6 +5,15 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: false,
   },
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "resell.codes",
+        pathname: "/api/media/**",
+      },
+    ],
+  },
   transpilePackages: ["@orinth/ui", "@orinth/auth", "@orinth/config", "@orinth/types"],
 };
 

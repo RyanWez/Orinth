@@ -9,4 +9,6 @@ export {
   CardFooter,
 } from "./components/card";
 export { Badge, badgeVariants, type BadgeProps } from "./components/badge";
+export { Input } from "./components/input";
+export { Skeleton } from "./components/skeleton";
 export { FadeIn, type FadeInProps } from "./components/fade-in";

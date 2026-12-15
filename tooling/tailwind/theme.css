@@ -4,51 +4,137 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.625rem;
+  color-scheme: light dark;
+
+  /* Daylight Crisp — solid, calm surfaces with electric cobalt & mint pops */
+  --background: #f6f7fb;
+  --foreground: #141926;
+  --card: #ffffff;
+  --card-foreground: #141926;
+  --popover: #ffffff;
+  --popover-foreground: #141926;
+  --primary: #2558f5;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1f8;
+  --secondary-foreground: #1b2336;
+  --muted: #edf0f7;
+  --muted-foreground: #55607a;
+  --accent: #e9eeff;
+  --accent-foreground: #1d43c6;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: #e2e7f2;
+  --input: #d4dceb;
+  --ring: #2558f5;
+  --radius: 0.75rem;
+
+  /* Extended semantic tokens */
+  --surface-elevated: #eef1f8;
+  --instant: #0e9f6e;
+  --instant-soft: #e7f8f1;
+  --instant-foreground: #096c4a;
+  --coral: #ea580c;
+  --coral-soft: #fff1eb;
+  --coral-foreground: #b84208;
+
+  /* Physics-based spring easing curves */
+  --ease-spring-snappy: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141,
+    0.281 6.7%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017,
+    1.077,
+    1.121,
+    1.149 24.3%,
+    1.159,
+    1.163,
+    1.161,
+    1.154 29.9%,
+    1.129 32.8%,
+    1.051 39.6%,
+    1.017 43.1%,
+    0.991,
+    0.977 51%,
+    0.974 53.8%,
+    0.975 57.1%,
+    0.997 69.8%,
+    1.003 76.9%,
+    1.004 83.8%,
+    1
+  );
+  --ease-spring-gentle: linear(
+    0,
+    0.006,
+    0.025 2.8%,
+    0.101 6.1%,
+    0.539 18.9%,
+    0.721 25.3%,
+    0.849 31.5%,
+    0.937 38.1%,
+    0.968 41.8%,
+    0.991 45.7%,
+    1.006 50.1%,
+    1.015 55%,
+    1.017 63.9%,
+    1.001
+  );
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
 }
 
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring-gentle: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Airy Twilight Slate dark theme — crisp contrast, never pitch-black */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  color-scheme: dark;
+  --background: #161b26;
+  --foreground: #f2f5fa;
+  --card: #1f2636;
+  --card-foreground: #f2f5fa;
+  --popover: #232b3d;
+  --popover-foreground: #f2f5fa;
+  --primary: #5b8bff;
+  --primary-foreground: #0c1324;
+  --secondary: #263044;
+  --secondary-foreground: #e8eef9;
+  --muted: #242d40;
+  --muted-foreground: #9fb0cc;
+  --accent: #273659;
+  --accent-foreground: #b2c8ff;
+  --destructive: #f87171;
+  --destructive-foreground: #1a0b0b;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: #5b8bff;
+
+  --surface-elevated: #273145;
+  --instant: #34d399;
+  --instant-soft: rgba(52, 211, 153, 0.14);
+  --instant-foreground: #6ee7b7;
+  --coral: #fb923c;
+  --coral-soft: rgba(251, 146, 60, 0.15);
+  --coral-foreground: #fdba74;
 }
 
 @theme inline {
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -68,6 +154,15 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+
+  --color-surface-elevated: var(--surface-elevated);
+  --color-instant: var(--instant);
+  --color-instant-soft: var(--instant-soft);
+  --color-instant-foreground: var(--instant-foreground);
+  --color-coral: var(--coral);
+  --color-coral-soft: var(--coral-soft);
+  --color-coral-foreground: var(--coral-foreground);
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -79,7 +174,66 @@
     @apply border-border outline-ring/50;
   }
 
+  html {
+    accent-color: var(--primary);
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    transition:
+      background-color 180ms ease-out,
+      color 180ms ease-out;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 24%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.orinth-card-hover {
+  transition:
+    border-color 180ms ease-out,
+    background-color 180ms ease-out,
+    box-shadow 220ms ease-out;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      transform 460ms var(--ease-spring-gentle),
+      border-color 180ms ease-out,
+      background-color 180ms ease-out,
+      box-shadow 220ms ease-out;
+
+    &:hover {
+      transform: translateY(-4px);
+    }
+
+    &:active {
+      transform: translateY(-1px) scale(0.99);
+    }
+  }
+}
+
+.orinth-choice-card {
+  border: 2px solid var(--border);
+  transition:
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
+
+  &:has(> input:checked) {
+    border-color: var(--primary);
+    background-color: color-mix(in oklab, var(--primary) 7%, var(--card));
+  }
+
+  &:has(> input:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    &:has(> input:checked) {
+      border-color: Highlight;
+      outline: 2px solid Highlight;
+    }
   }
 }
