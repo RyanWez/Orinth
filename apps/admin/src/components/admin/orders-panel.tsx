@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { CheckCircle2, Clock, Eye, Search, ShoppingBag, Wallet } from "lucide-react";
+import { CheckCircle2, Clock, Eye, QrCode, Search, ShoppingBag, Wallet } from "lucide-react";
 import {
   Badge,
   Button,
@@ -21,6 +21,7 @@ import { DataTable } from "@/components/data-table";
 import { formatMoney, formatUsd4 } from "@/lib/pricing-preview";
 import { useAdminWorkspace } from "@/providers/admin-workspace-provider";
 import { OrderReviewDialog } from "./order-review-dialog";
+import { PaymentAccountsDialog } from "./payment-accounts-dialog";
 
 export function OrdersPanel() {
   const { orders, pendingSlipCount } = useAdminWorkspace();
@@ -29,6 +30,7 @@ export function OrdersPanel() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | OrderStatus>("ALL");
   const [methodFilter, setMethodFilter] = useState<"ALL" | PaymentMethod>("ALL");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [paymentAccountsOpen, setPaymentAccountsOpen] = useState(false);
 
   const processingCount = useMemo(
     () => orders.filter((o) => o.status === "PAID" || o.status === "PROCESSING").length,
@@ -325,6 +327,16 @@ export function OrdersPanel() {
               <SelectItem value="WALLET">Orinth Wallet</SelectItem>
             </SelectContent>
           </Select>
+
+          <Button
+            id="open-payment-accounts-btn"
+            type="button"
+            variant="outline"
+            onClick={() => setPaymentAccountsOpen(true)}
+          >
+            <QrCode className="size-4" />
+            Payment Accounts
+          </Button>
         </div>
       </div>
 
@@ -337,6 +349,10 @@ export function OrdersPanel() {
       />
 
       <OrderReviewDialog order={selectedOrder} onClose={() => setSelectedOrderId(null)} />
+      <PaymentAccountsDialog
+        open={paymentAccountsOpen}
+        onClose={() => setPaymentAccountsOpen(false)}
+      />
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { CheckCircle2, RefreshCw, X, XCircle } from "lucide-react";
+import { CheckCircle2, ExternalLink, Maximize2, RefreshCw, X, XCircle } from "lucide-react";
 import { Badge, Button, Input, useToast, cn } from "@orinth/ui";
 import type { AdminOrderDto } from "@orinth/types";
 import { closeAnimatedDialog } from "@/lib/dialog-motion";
@@ -64,8 +64,11 @@ export function OrderReviewDialog({ order, onClose }: OrderReviewDialogProps) {
 function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose: () => void }) {
   const toast = useToast();
   const { reviewPayment, retryFulfillment } = useAdminWorkspace();
+  const noteInputRef = useRef<HTMLInputElement>(null);
 
   const [reviewNote, setReviewNote] = useState(() => order.paymentSubmission?.reviewNote ?? "");
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [slipZoomed, setSlipZoomed] = useState(false);
   const [busyAction, setBusyAction] = useState<"APPROVE" | "REJECT" | "RETRY" | null>(null);
 
   const sub = order.paymentSubmission;
@@ -75,11 +78,19 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
   const canRetryFulfillment = ful?.status === "FAILED" || ful?.status === "QUEUED";
 
   const handleReview = async (decision: "APPROVE" | "REJECT") => {
+    const trimmedNote = reviewNote.trim();
+    if (decision === "REJECT" && trimmedNote.length === 0) {
+      setNoteError("Please enter a short rejection reason so the customer knows what to fix.");
+      noteInputRef.current?.focus();
+      return;
+    }
+
+    setNoteError(null);
     setBusyAction(decision);
     try {
       await reviewPayment(order.id, {
         decision,
-        reviewNote: reviewNote.trim() ? reviewNote.trim() : undefined,
+        reviewNote: trimmedNote ? trimmedNote : undefined,
       });
       toast.success(
         decision === "APPROVE"
@@ -159,14 +170,43 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
 
             {sub ? (
               <div className="space-y-3">
-                <div className="border-border bg-card relative mx-auto h-64 w-full overflow-hidden rounded-xl border">
-                  <Image
-                    src={sub.slipImageUrl}
-                    alt={`Payment receipt for ${order.orderNumber}`}
-                    fill
-                    unoptimized
-                    className="object-contain p-1"
-                  />
+                <div className="border-border bg-card relative mx-auto overflow-hidden rounded-xl border">
+                  <button
+                    type="button"
+                    onClick={() => setSlipZoomed((prev) => !prev)}
+                    aria-label={slipZoomed ? "Shrink receipt preview" : "Expand receipt preview"}
+                    className={cn(
+                      "relative block w-full cursor-zoom-in transition-all",
+                      slipZoomed ? "h-[28rem] cursor-zoom-out" : "h-64",
+                    )}
+                  >
+                    <Image
+                      src={sub.slipImageUrl}
+                      alt={`Payment receipt for ${order.orderNumber}`}
+                      fill
+                      unoptimized
+                      className="object-contain p-1"
+                    />
+                  </button>
+                  <div className="border-border bg-secondary/60 flex items-center justify-between gap-2 border-t px-3 py-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setSlipZoomed((prev) => !prev)}
+                      className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 font-medium"
+                    >
+                      <Maximize2 className="size-3" />
+                      {slipZoomed ? "Compact View" : "Zoom Receipt"}
+                    </button>
+                    <a
+                      href={sub.slipImageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary inline-flex items-center gap-1 font-semibold hover:underline"
+                    >
+                      Open Full Image
+                      <ExternalLink className="size-3" />
+                    </a>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 text-xs">
@@ -212,14 +252,30 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
                   <div className="border-border space-y-3 border-t pt-3">
                     <div className="space-y-1">
                       <label htmlFor="order-review-note" className="block text-xs font-semibold">
-                        Review Note (Optional)
+                        Review Note (Required if rejecting)
                       </label>
                       <Input
+                        ref={noteInputRef}
                         id="order-review-note"
                         value={reviewNote}
-                        onChange={(e) => setReviewNote(e.target.value)}
+                        onChange={(e) => {
+                          setReviewNote(e.target.value);
+                          if (noteError && e.target.value.trim().length > 0) {
+                            setNoteError(null);
+                          }
+                        }}
+                        aria-invalid={Boolean(noteError)}
+                        aria-describedby={noteError ? "order-review-note-error" : undefined}
                         placeholder="Verified in KPay merchant app / mismatch reason..."
                       />
+                      {noteError && (
+                        <p
+                          id="order-review-note-error"
+                          className="text-destructive text-[11px] font-medium"
+                        >
+                          {noteError}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -315,6 +371,16 @@ function OrderReviewContent({ order, onClose }: { order: AdminOrderDto; onClose:
 
               {ful ? (
                 <>
+                  {(ful.status === "QUEUED" || ful.status === "SUBMITTED") && (
+                    <div className="border-primary/25 bg-accent/60 text-accent-foreground flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold">
+                      <RefreshCw className="size-3.5 animate-spin" />
+                      <span>
+                        {ful.status === "SUBMITTED"
+                          ? "Submitted to supplier — polling status live..."
+                          : "Queued for BullMQ worker pickup — updating automatically..."}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Supplier Order #</span>
                     <span className="font-mono font-bold">{ful.supplierOrderId ?? "—"}</span>

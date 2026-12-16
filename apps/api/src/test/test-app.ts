@@ -28,6 +28,7 @@ import {
   type OrderWithDetails,
   type PaginatedCatalogResult,
   type PaginatedOrdersResult,
+  type PaymentAccountRecord,
   type PaymentSubmissionRecord,
   type PutObjectInput,
   type PutObjectResult,
@@ -38,6 +39,7 @@ import {
   type UpdateFulfillmentPatch,
   type UpdateOrderPatch,
   type UpsertExchangeRateInput,
+  type UpsertPaymentAccountInput,
   type UpsertPaymentSubmissionInput,
   type UpsertSupplierInput,
   type UpsertSyncedOfferItem,
@@ -604,6 +606,7 @@ export class InMemoryOrderRepo implements OrderRepository {
   public readonly orders = new Map<string, OrderRecord>();
   public readonly submissions = new Map<string, PaymentSubmissionRecord>();
   public readonly fulfillments = new Map<string, OrderFulfillmentRecord>();
+  public readonly paymentAccounts = new Map<"KPAY" | "WAVEPAY", PaymentAccountRecord>();
 
   private attach(order: OrderRecord): OrderWithDetails {
     return {
@@ -858,6 +861,28 @@ export class InMemoryOrderRepo implements OrderRepository {
       });
     }
     return this.attach(this.orders.get(ful.orderId)!);
+  }
+
+  async listPaymentAccounts(): Promise<PaymentAccountRecord[]> {
+    return Array.from(this.paymentAccounts.values());
+  }
+
+  async upsertPaymentAccount(input: UpsertPaymentAccountInput): Promise<PaymentAccountRecord> {
+    const now = new Date();
+    const existing = this.paymentAccounts.get(input.method);
+    const next: PaymentAccountRecord = {
+      method: input.method,
+      accountName: input.accountName,
+      accountNumber: input.accountNumber,
+      qrImageUrl: input.qrImageUrl ?? null,
+      note: input.note ?? null,
+      isActive: input.isActive,
+      updatedBy: input.updatedBy,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.paymentAccounts.set(input.method, next);
+    return next;
   }
 }
 

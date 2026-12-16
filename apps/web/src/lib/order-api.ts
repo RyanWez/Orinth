@@ -104,6 +104,54 @@ export async function fetchPaymentMethods(): Promise<{
   }
 }
 
+export interface SavedOrderBookmark {
+  orderNumber: string;
+  trackingToken: string;
+  productName: string;
+  offerName: string;
+  amountFormatted: string;
+  createdAt: string;
+}
+
+const ORDER_BOOKMARKS_KEY = "orinth-recent-orders-v1";
+
+export function saveOrderBookmark(order: PublicOrderDto): void {
+  if (typeof window === "undefined" || !order.trackingToken) return;
+  try {
+    const existing = listOrderBookmarks().filter((item) => item.orderNumber !== order.orderNumber);
+    const amountLabel =
+      order.totalPrice.currency === "MMK"
+        ? `${order.totalPrice.amountMinor.toLocaleString()} MMK`
+        : `${order.totalPrice.amountMinor} ${order.totalPrice.currency}`;
+    const entry: SavedOrderBookmark = {
+      orderNumber: order.orderNumber,
+      trackingToken: order.trackingToken,
+      productName: order.productName,
+      offerName: order.offerName,
+      amountFormatted: amountLabel,
+      createdAt: order.createdAt,
+    };
+    window.localStorage.setItem(
+      ORDER_BOOKMARKS_KEY,
+      JSON.stringify([entry, ...existing].slice(0, 15)),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function listOrderBookmarks(): SavedOrderBookmark[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(ORDER_BOOKMARKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedOrderBookmark[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function createOrder(
   body: CreateOrderBody,
   previewContext?: PreviewOrderProductContext,
@@ -114,10 +162,13 @@ export async function createOrder(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    saveOrderBookmark(data);
     return { data, source: "live" };
   } catch (error) {
     if (error instanceof OrderApiError && error.kind === "network" && previewContext) {
-      return { data: createPreviewOrder(body, previewContext), source: "preview" };
+      const preview = createPreviewOrder(body, previewContext);
+      saveOrderBookmark(preview);
+      return { data: preview, source: "preview" };
     }
     throw error;
   }

@@ -13,6 +13,7 @@ import {
   type PublicOrderDto,
   type ReviewPaymentSubmissionBody,
   type SubmitPaymentSlipBody,
+  type UpdatePaymentAccountBody,
 } from "@orinth/types";
 import {
   ConflictError,
@@ -203,8 +204,62 @@ export class OrderService {
     this.defaultMarginBps = deps.defaultMarginBps ?? 500;
   }
 
-  getPaymentMethods(): PaymentAccountInfo[] {
-    return this.deps.paymentAccounts;
+  async getPaymentMethods(): Promise<PaymentAccountInfo[]> {
+    const accounts = await this.listAdminPaymentAccounts();
+    return accounts.filter((account) => account.isActive !== false);
+  }
+
+  async listAdminPaymentAccounts(): Promise<PaymentAccountInfo[]> {
+    const stored = await this.deps.orderRepo.listPaymentAccounts();
+    const byMethod = new Map(stored.map((item) => [item.method, item]));
+
+    return (["KPAY", "WAVEPAY"] as const).map((method) => {
+      const dbRow = byMethod.get(method);
+      const fallback = this.deps.paymentAccounts.find((item) => item.method === method);
+      if (dbRow) {
+        return {
+          method: dbRow.method,
+          accountName: dbRow.accountName,
+          accountNumber: dbRow.accountNumber,
+          qrImageUrl: dbRow.qrImageUrl,
+          note: dbRow.note ?? fallback?.note,
+          isActive: dbRow.isActive,
+        };
+      }
+      return {
+        method,
+        accountName: fallback?.accountName ?? "Orinth Digital",
+        accountNumber:
+          fallback?.accountNumber ?? (method === "KPAY" ? "09-790-000-111" : "09-790-000-222"),
+        qrImageUrl: fallback?.qrImageUrl ?? null,
+        note: fallback?.note,
+        isActive: fallback?.isActive ?? true,
+      };
+    });
+  }
+
+  async updatePaymentAccount(
+    body: UpdatePaymentAccountBody,
+    adminUserId: string,
+  ): Promise<PaymentAccountInfo> {
+    const updated = await this.deps.orderRepo.upsertPaymentAccount({
+      method: body.method,
+      accountName: body.accountName,
+      accountNumber: body.accountNumber,
+      qrImageUrl: body.qrImageUrl ?? null,
+      note: body.note ?? null,
+      isActive: body.isActive,
+      updatedBy: adminUserId,
+    });
+
+    return {
+      method: updated.method,
+      accountName: updated.accountName,
+      accountNumber: updated.accountNumber,
+      qrImageUrl: updated.qrImageUrl,
+      note: updated.note ?? undefined,
+      isActive: updated.isActive,
+    };
   }
 
   private async resolveEffectiveExchangeRate(currency: CurrencyCode): Promise<{
@@ -256,6 +311,22 @@ export class OrderService {
 
     if (body.paymentMethod === "WALLET" && !actor?.userId) {
       throw new UnauthorizedError("Sign in is required to pay with Orinth Wallet");
+    }
+
+    if (body.paymentMethod === "KPAY" || body.paymentMethod === "WAVEPAY") {
+      if (body.currency !== "MMK") {
+        throw new ValidationError("KBZPay and WavePay orders must be settled in MMK", {
+          paymentMethod: body.paymentMethod,
+          currency: body.currency,
+        });
+      }
+      const activeMethods = await this.getPaymentMethods();
+      const matchedMethod = activeMethods.find((item) => item.method === body.paymentMethod);
+      if (!matchedMethod) {
+        throw new ValidationError(`${body.paymentMethod} is currently unavailable`, {
+          paymentMethod: body.paymentMethod,
+        });
+      }
     }
 
     const offer = await this.deps.catalogRepo.getOfferById(body.offerId);

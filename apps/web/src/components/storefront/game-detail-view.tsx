@@ -33,7 +33,7 @@ import {
 import type { PaymentMethod, ProductInputField, PublicOfferDto } from "@orinth/types";
 import { fetchPublicProductBySlug } from "@/lib/catalog-api";
 import { formatMoney } from "@/lib/money";
-import { createOrder, fetchCustomerWallet } from "@/lib/order-api";
+import { createOrder, fetchCustomerWallet, fetchPaymentMethods } from "@/lib/order-api";
 import { useStorefrontCurrency } from "@/providers/currency-provider";
 import { BrandArtwork } from "./brand-artwork";
 import { Navbar } from "./navbar";
@@ -195,6 +195,18 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
     placeholderData: keepPreviousData,
   });
 
+  const mmkDetailQuery = useQuery({
+    queryKey: ["public-product-detail", slug, "MMK"],
+    queryFn: () => fetchPublicProductBySlug(slug, "MMK"),
+    enabled: currency !== "MMK",
+    placeholderData: keepPreviousData,
+  });
+
+  const paymentMethodsQuery = useQuery({
+    queryKey: ["payment-methods"],
+    queryFn: () => fetchPaymentMethods(),
+  });
+
   const walletQuery = useQuery({
     queryKey: ["customer-wallet", currency],
     queryFn: () => fetchCustomerWallet(currency),
@@ -204,6 +216,14 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
   const product = detailQuery.data?.data ?? null;
   const source = detailQuery.data?.source ?? null;
   const offers = useMemo(() => product?.offers ?? [], [product?.offers]);
+  const activeManualMethods = useMemo(
+    () => paymentMethodsQuery.data?.data ?? [],
+    [paymentMethodsQuery.data?.data],
+  );
+  const manualMethodSet = useMemo(
+    () => new Set(activeManualMethods.map((item) => item.method)),
+    [activeManualMethods],
+  );
 
   const offerGroups = useMemo<OfferGroupSection[]>(() => {
     const groupedMap = new Map<string, PublicOfferDto[]>();
@@ -271,6 +291,15 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
 
   const activeOffer =
     offers.find((o) => o.id === selectedOfferId) ?? offerGroups[0]?.offers[0] ?? offers[0] ?? null;
+
+  const isManualMyanmarMethod =
+    selectedPaymentMethod === "KPAY" || selectedPaymentMethod === "WAVEPAY";
+  const checkoutCurrency = isManualMyanmarMethod ? "MMK" : currency;
+  const mmkMatchingOffer = useMemo(() => {
+    if (!activeOffer || currency === "MMK") return activeOffer;
+    return mmkDetailQuery.data?.data?.offers.find((o) => o.id === activeOffer.id) ?? null;
+  }, [activeOffer, currency, mmkDetailQuery.data?.data?.offers]);
+  const checkoutOffer = isManualMyanmarMethod ? (mmkMatchingOffer ?? activeOffer) : activeOffer;
 
   const selectGroupTab = (groupKey: string, buttonEl?: HTMLButtonElement | null) => {
     buttonEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -343,8 +372,24 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
       }
     }
 
+    const trimmedPhone = contactPhone.trim();
+    if (trimmedPhone.length > 0 && trimmedPhone.length < 5) {
+      nextErrors.contactPhone = "Contact phone must be at least 5 characters.";
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
+      return;
+    }
+
+    if (
+      isManualMyanmarMethod &&
+      paymentMethodsQuery.isSuccess &&
+      !manualMethodSet.has(selectedPaymentMethod)
+    ) {
+      setOrderError(
+        `${selectedPaymentMethod} is currently unavailable. Please choose another method.`,
+      );
       return;
     }
 
@@ -360,10 +405,10 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
         {
           offerId: activeOffer.id,
           quantity: 1,
-          currency,
+          currency: checkoutCurrency,
           paymentMethod: selectedPaymentMethod,
           targetAccount,
-          contactPhone: contactPhone.trim() ? contactPhone.trim() : undefined,
+          contactPhone: trimmedPhone ? trimmedPhone : undefined,
           channel: "WEB",
           idempotencyKey,
         },
@@ -371,7 +416,7 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
           productName: product.name,
           productSlug: product.slug,
           productType: product.productType,
-          offer: activeOffer,
+          offer: checkoutOffer ?? activeOffer,
         },
       );
 
@@ -573,10 +618,35 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                     <Input
                       id="checkout-contact-phone"
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
                       value={contactPhone}
-                      onChange={(event) => setContactPhone(event.target.value)}
+                      onChange={(event) => {
+                        setContactPhone(event.target.value);
+                        setOrderError(null);
+                        if (fieldErrors.contactPhone) {
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.contactPhone;
+                            return next;
+                          });
+                        }
+                      }}
                       placeholder="09-XXX-XXX-XXX (for order updates)"
+                      aria-invalid={Boolean(fieldErrors.contactPhone)}
+                      aria-describedby={
+                        fieldErrors.contactPhone ? "checkout-contact-phone-error" : undefined
+                      }
                     />
+                    {fieldErrors.contactPhone && (
+                      <p
+                        id="checkout-contact-phone-error"
+                        className="text-destructive flex items-center gap-1 text-xs font-medium"
+                      >
+                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{fieldErrors.contactPhone}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
               </section>
@@ -790,6 +860,11 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {PAYMENT_METHODS.map((pm) => {
                     const Icon = pm.icon;
+                    const isMethodUnavailable =
+                      (pm.method === "KPAY" || pm.method === "WAVEPAY") &&
+                      paymentMethodsQuery.isSuccess &&
+                      !manualMethodSet.has(pm.method);
+
                     const walletBalanceText =
                       pm.method === "WALLET" && walletQuery.data?.data
                         ? `Balance: ${formatMoney({
@@ -798,21 +873,28 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
                           })}`
                         : pm.method === "WALLET" && walletQuery.data?.unauthenticated
                           ? "Sign-in required"
-                          : pm.subtitle;
+                          : isMethodUnavailable
+                            ? "Temporarily unavailable"
+                            : pm.subtitle;
 
                     return (
                       <label
                         key={pm.method}
                         htmlFor={`payment-method-${pm.method.toLowerCase()}`}
-                        className="orinth-choice-card bg-card flex cursor-pointer items-start gap-3 rounded-xl p-3.5"
+                        className={cn(
+                          "orinth-choice-card bg-card flex items-start gap-3 rounded-xl p-3.5",
+                          isMethodUnavailable ? "cursor-not-allowed opacity-55" : "cursor-pointer",
+                        )}
                       >
                         <input
                           id={`payment-method-${pm.method.toLowerCase()}`}
                           type="radio"
                           name="paymentMethod"
                           value={pm.method}
+                          disabled={isMethodUnavailable}
                           checked={selectedPaymentMethod === pm.method}
                           onChange={() => {
+                            if (isMethodUnavailable) return;
                             setSelectedPaymentMethod(pm.method);
                             setOrderError(null);
                           }}
@@ -886,18 +968,32 @@ export function GameDetailView({ slug }: GameDetailViewProps) {
 
               <div className="flex items-baseline justify-between px-1">
                 <span className="text-muted-foreground text-sm font-medium">Total</span>
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={activeOffer ? `${activeOffer.id}-${activeOffer.price.currency}` : "none"}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.16, ease: "easeOut" }}
-                    className="text-primary font-mono text-2xl font-extrabold tabular-nums"
-                  >
-                    {activeOffer ? formatMoney(activeOffer.price) : "—"}
-                  </motion.span>
-                </AnimatePresence>
+                <div className="text-right">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <motion.span
+                      key={
+                        checkoutOffer
+                          ? `${checkoutOffer.id}-${checkoutOffer.price.currency}`
+                          : "none"
+                      }
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.16, ease: "easeOut" }}
+                      className="text-primary block font-mono text-2xl font-extrabold tabular-nums"
+                    >
+                      {checkoutOffer ? formatMoney(checkoutOffer.price) : "—"}
+                    </motion.span>
+                  </AnimatePresence>
+                  {isManualMyanmarMethod &&
+                    currency !== "MMK" &&
+                    activeOffer &&
+                    mmkMatchingOffer && (
+                      <span className="text-muted-foreground block font-mono text-[11px]">
+                        Settled in MMK (~{formatMoney(activeOffer.price)})
+                      </span>
+                    )}
+                </div>
               </div>
 
               {orderError && (

@@ -10,12 +10,14 @@ import type {
   BulkUpdateOfferVisibilityBody,
   ExchangeRateDto,
   MediaUploadResponseDto,
+  PaymentAccountInfo,
   ReviewPaymentSubmissionBody,
   SupplierSummaryDto,
   SupplierSyncRunDto,
   TriggerSupplierSyncBody,
   UpdateAdminOfferBody,
   UpdateAdminProductBody,
+  UpdatePaymentAccountBody,
   UpsertExchangeRateBody,
   WalletSummaryDto,
 } from "@orinth/types";
@@ -24,6 +26,7 @@ import {
   adjustAdminWallet,
   bulkPatchAdminProductOfferVisibility,
   fetchAdminOrders,
+  fetchAdminPaymentAccounts,
   fetchAdminSuppliers,
   fetchAllAdminProducts,
   fetchExchangeRates,
@@ -37,6 +40,7 @@ import {
   reviewAdminOrderPayment,
   triggerSupplierSync,
   uploadAdminMedia,
+  upsertAdminPaymentAccount,
   upsertExchangeRate,
 } from "@/lib/admin-api";
 import {
@@ -69,6 +73,7 @@ interface AdminWorkspaceContextValue {
   products: AdminProductDto[];
   exchangeRates: ExchangeRateDto[];
   orders: AdminOrderDto[];
+  paymentAccounts: PaymentAccountInfo[];
   pendingSlipCount: number;
   selectedSyncSupplierCode: string;
   setSelectedSyncSupplierCode: (code: string) => void;
@@ -84,7 +89,11 @@ interface AdminWorkspaceContextValue {
     body: BulkUpdateOfferVisibilityBody,
   ) => Promise<AdminProductDto>;
   saveExchangeRate: (body: UpsertExchangeRateBody) => Promise<ExchangeRateDto>;
-  uploadCustomCover: (file: File) => Promise<MediaUploadResponseDto>;
+  savePaymentAccount: (body: UpdatePaymentAccountBody) => Promise<PaymentAccountInfo>;
+  uploadCustomCover: (
+    file: File,
+    folder?: "games" | "custom" | "slips",
+  ) => Promise<MediaUploadResponseDto>;
   importCoverFromUrl: (url: string, filenameHint?: string) => Promise<MediaUploadResponseDto>;
   reviewPayment: (orderId: string, body: ReviewPaymentSubmissionBody) => Promise<AdminOrderDto>;
   retryFulfillment: (orderId: string) => Promise<AdminOrderDto>;
@@ -98,8 +107,26 @@ interface LiveSnapshot {
   suppliers: SupplierSummaryDto[];
   products: AdminProductDto[];
   exchangeRates: ExchangeRateDto[];
-  orders: AdminOrderDto[];
 }
+
+const DEFAULT_PREVIEW_PAYMENT_ACCOUNTS: PaymentAccountInfo[] = [
+  {
+    method: "KPAY",
+    accountName: "Orinth Digital Services",
+    accountNumber: "09-790-000-111",
+    qrImageUrl: null,
+    note: "Transfer exact MMK total and upload your KBZPay screenshot.",
+    isActive: true,
+  },
+  {
+    method: "WAVEPAY",
+    accountName: "Orinth Digital Services",
+    accountNumber: "09-790-000-222",
+    qrImageUrl: null,
+    note: "Transfer exact MMK total and upload your WavePay screenshot.",
+    isActive: true,
+  },
+];
 
 export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -120,23 +147,51 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     createInitialPreviewExchangeRates,
   );
   const [previewOrders, setPreviewOrders] = useState<AdminOrderDto[]>(createInitialPreviewOrders);
+  const [previewPaymentAccounts, setPreviewPaymentAccounts] = useState<PaymentAccountInfo[]>(
+    DEFAULT_PREVIEW_PAYMENT_ACCOUNTS,
+  );
 
   const liveQuery = useQuery<LiveSnapshot, AdminApiError>({
     queryKey: ["admin", "workspace"],
     queryFn: async () => {
-      const [suppliers, products, exchangeRates, ordersPage] = await Promise.all([
+      const [suppliers, products, exchangeRates] = await Promise.all([
         fetchAdminSuppliers(false),
         fetchAllAdminProducts(),
         fetchExchangeRates(),
-        fetchAdminOrders({ page: 1, pageSize: 50 }),
       ]);
       return {
         suppliers,
         products,
         exchangeRates,
-        orders: ordersPage.items,
       };
     },
+    retry: false,
+  });
+
+  const ordersQuery = useQuery<AdminOrderDto[], AdminApiError>({
+    queryKey: ["admin", "orders"],
+    queryFn: async () => {
+      const page = await fetchAdminOrders({ page: 1, pageSize: 100 });
+      return page.items;
+    },
+    enabled: liveQuery.isSuccess,
+    refetchInterval: (query) => {
+      const list = query.state.data ?? [];
+      const hasInFlight = list.some(
+        (order) =>
+          order.paymentSubmission?.status === "PENDING_REVIEW" ||
+          order.status === "PAID" ||
+          order.status === "PROCESSING",
+      );
+      return hasInFlight ? 4_000 : 15_000;
+    },
+    retry: false,
+  });
+
+  const paymentAccountsQuery = useQuery<PaymentAccountInfo[], AdminApiError>({
+    queryKey: ["admin", "payment-accounts"],
+    queryFn: () => fetchAdminPaymentAccounts(),
+    enabled: liveQuery.isSuccess,
     retry: false,
   });
 
@@ -210,10 +265,17 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const orders = useMemo(() => {
     if (liveQuery.isSuccess) {
-      return liveQuery.data.orders;
+      return ordersQuery.data ?? [];
     }
     return previewOrders;
-  }, [liveQuery.data, liveQuery.isSuccess, previewOrders]);
+  }, [liveQuery.isSuccess, ordersQuery.data, previewOrders]);
+
+  const paymentAccounts = useMemo(() => {
+    if (liveQuery.isSuccess) {
+      return paymentAccountsQuery.data ?? DEFAULT_PREVIEW_PAYMENT_ACCOUNTS;
+    }
+    return previewPaymentAccounts;
+  }, [liveQuery.isSuccess, paymentAccountsQuery.data, previewPaymentAccounts]);
 
   const pendingSlipCount = useMemo(
     () => orders.filter((order) => order.paymentSubmission?.status === "PENDING_REVIEW").length,
@@ -251,7 +313,11 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
             })),
           );
         }
-        await queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] }),
+          queryClient.invalidateQueries({ queryKey: ["admin", "orders"] }),
+          queryClient.invalidateQueries({ queryKey: ["admin", "payment-accounts"] }),
+        ]);
         return;
       }
 
@@ -263,7 +329,11 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      await queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "orders"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "payment-accounts"] }),
+      ]);
     },
     [isPreview, queryClient],
   );
@@ -561,8 +631,42 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     [isPreview, queryClient],
   );
 
+  const savePaymentAccount = useCallback(
+    async (body: UpdatePaymentAccountBody): Promise<PaymentAccountInfo> => {
+      if (isPreview) {
+        const nextItem: PaymentAccountInfo = {
+          method: body.method,
+          accountName: body.accountName,
+          accountNumber: body.accountNumber,
+          qrImageUrl: body.qrImageUrl ?? null,
+          note: body.note ?? undefined,
+          isActive: body.isActive,
+        };
+        setPreviewPaymentAccounts((prev) =>
+          prev.some((acc) => acc.method === body.method)
+            ? prev.map((acc) => (acc.method === body.method ? nextItem : acc))
+            : [...prev, nextItem],
+        );
+        return nextItem;
+      }
+
+      const saved = await upsertAdminPaymentAccount(body);
+      queryClient.setQueryData<PaymentAccountInfo[]>(["admin", "payment-accounts"], (prev) => {
+        if (!prev) return [saved];
+        return prev.some((acc) => acc.method === saved.method)
+          ? prev.map((acc) => (acc.method === saved.method ? saved : acc))
+          : [...prev, saved];
+      });
+      return saved;
+    },
+    [isPreview, queryClient],
+  );
+
   const uploadCustomCover = useCallback(
-    async (file: File): Promise<MediaUploadResponseDto> => {
+    async (
+      file: File,
+      folder: "games" | "custom" | "slips" = "custom",
+    ): Promise<MediaUploadResponseDto> => {
       if (isPreview) {
         const allowed = new Set(["image/png", "image/jpeg", "image/webp", "image/avif"]);
         if (!allowed.has(file.type)) {
@@ -578,14 +682,14 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
           reader.readAsDataURL(file);
         });
         return {
-          key: `custom/preview-${file.name.toLowerCase().replace(/[^a-z0-9._-]/g, "-")}`,
+          key: `${folder}/preview-${file.name.toLowerCase().replace(/[^a-z0-9._-]/g, "-")}`,
           url: previewUrl,
           contentType: file.type,
           size: file.size,
         };
       }
 
-      return uploadAdminMedia(file, "custom");
+      return uploadAdminMedia(file, folder);
     },
     [isPreview],
   );
@@ -680,13 +784,8 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
       }
 
       const updated = await reviewAdminOrderPayment(orderId, body);
-      queryClient.setQueryData<LiveSnapshot>(["admin", "workspace"], (prev) =>
-        prev
-          ? {
-              ...prev,
-              orders: prev.orders.map((order) => (order.id === updated.id ? updated : order)),
-            }
-          : prev,
+      queryClient.setQueryData<AdminOrderDto[]>(["admin", "orders"], (prev) =>
+        prev ? prev.map((order) => (order.id === updated.id ? updated : order)) : [updated],
       );
       return updated;
     },
@@ -734,13 +833,8 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
       }
 
       const updated = await retryAdminOrderFulfillment(orderId);
-      queryClient.setQueryData<LiveSnapshot>(["admin", "workspace"], (prev) =>
-        prev
-          ? {
-              ...prev,
-              orders: prev.orders.map((order) => (order.id === updated.id ? updated : order)),
-            }
-          : prev,
+      queryClient.setQueryData<AdminOrderDto[]>(["admin", "orders"], (prev) =>
+        prev ? prev.map((order) => (order.id === updated.id ? updated : order)) : [updated],
       );
       return updated;
     },
@@ -780,7 +874,11 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
       }
 
       const summary = await adjustAdminWallet(body);
-      await queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "orders"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "payment-accounts"] }),
+      ]);
       return summary;
     },
     [isPreview, queryClient, sessionUser],
@@ -793,7 +891,9 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [isPreview, queryClient]);
 
-  const isFetchingWorkspace = liveQuery.isFetching && !liveQuery.isPending;
+  const isFetchingWorkspace =
+    (liveQuery.isFetching && !liveQuery.isPending) ||
+    (ordersQuery.isFetching && !ordersQuery.isPending);
 
   const value = useMemo<AdminWorkspaceContextValue>(
     () => ({
@@ -807,6 +907,7 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
       products,
       exchangeRates,
       orders,
+      paymentAccounts,
       pendingSlipCount,
       selectedSyncSupplierCode,
       setSelectedSyncSupplierCode,
@@ -816,6 +917,7 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
       updateOffer,
       bulkUpdateOffersVisibility,
       saveExchangeRate,
+      savePaymentAccount,
       uploadCustomCover,
       importCoverFromUrl,
       reviewPayment,
@@ -833,12 +935,14 @@ export function AdminWorkspaceProvider({ children }: { children: ReactNode }) {
       liveQuery.isPending,
       mode,
       orders,
+      paymentAccounts,
       pendingSlipCount,
       products,
       refreshWorkspace,
       retryFulfillment,
       reviewPayment,
       saveExchangeRate,
+      savePaymentAccount,
       selectedSyncSupplierCode,
       sessionUser,
       signOut,

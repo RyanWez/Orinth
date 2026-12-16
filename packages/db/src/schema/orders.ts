@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   index,
   integer,
   jsonb,
@@ -118,3 +119,15 @@ export const orderFulfillment = pgTable(
     index("order_fulfillments_supplier_order_idx").on(table.supplierCode, table.supplierOrderId),
   ],
 );
+
+export const paymentAccount = pgTable("payment_accounts", {
+  method: text("method").primaryKey(),
+  accountName: text("account_name").notNull(),
+  accountNumber: text("account_number").notNull(),
+  qrImageUrl: text("qr_image_url"),
+  note: text("note"),
+  isActive: boolean("is_active").notNull().default(true),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

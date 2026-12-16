@@ -15,9 +15,21 @@ export const PaymentAccountInfoSchema = z.object({
   method: z.enum(["KPAY", "WAVEPAY"]),
   accountName: z.string(),
   accountNumber: z.string(),
+  qrImageUrl: z.string().nullable().optional(),
   note: z.string().optional(),
+  isActive: z.boolean().optional(),
 });
 export type PaymentAccountInfo = z.infer<typeof PaymentAccountInfoSchema>;
+
+export const UpdatePaymentAccountBodySchema = z.object({
+  method: z.enum(["KPAY", "WAVEPAY"]),
+  accountName: z.string().trim().min(1).max(120),
+  accountNumber: z.string().trim().min(3).max(60),
+  qrImageUrl: z.string().trim().min(1).max(2000).nullable().optional(),
+  note: z.string().trim().max(500).nullable().optional(),
+  isActive: z.boolean().default(true),
+});
+export type UpdatePaymentAccountBody = z.infer<typeof UpdatePaymentAccountBodySchema>;
 
 export const CreateOrderBodySchema = z.object({
   offerId: z.string().trim().min(1),

@@ -307,4 +307,58 @@ describe("Orders, Payment Slips & Wallet API", () => {
     expect(retryRes.status).toBe(200);
     expect(scheduler.enqueuedFulfillments).toHaveLength(2);
   });
+
+  it("allows admin to update KPay/WavePay accounts and blocks USD on KPay orders", async () => {
+    const { app } = createTestApp();
+    const offerId = await seedPublishedOffer(app);
+
+    const putRes = await app.request("/api/v1/admin/payment-accounts", {
+      method: "PUT",
+      headers: {
+        "x-test-role": "ADMIN",
+        "x-test-user-id": "admin_op_1",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        method: "KPAY",
+        accountName: "Kyaw Zin",
+        accountNumber: "09-444-555-666",
+        qrImageUrl: "http://localhost:4000/media/custom/kpay-qr.png",
+        note: "Send exact MMK total",
+        isActive: true,
+      }),
+    });
+    expect(putRes.status).toBe(200);
+
+    const publicMethodsRes = await app.request("/api/v1/orders/payment-methods");
+    expect(publicMethodsRes.status).toBe(200);
+    const publicJson = (await publicMethodsRes.json()) as {
+      data: Array<{
+        method: string;
+        accountName: string;
+        accountNumber: string;
+        qrImageUrl?: string | null;
+      }>;
+    };
+    const kpay = publicJson.data.find((m) => m.method === "KPAY");
+    expect(kpay?.accountName).toBe("Kyaw Zin");
+    expect(kpay?.accountNumber).toBe("09-444-555-666");
+    expect(kpay?.qrImageUrl).toBe("http://localhost:4000/media/custom/kpay-qr.png");
+
+    // KPay order in USD is rejected with 400
+    const usdKpayRes = await app.request("/api/v1/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        offerId,
+        quantity: 1,
+        currency: "USD",
+        paymentMethod: "KPAY",
+        targetAccount: { player_id: "12345678", zone_id: "3005" },
+        channel: "WEB",
+        idempotencyKey: "api-kpay-usd-blocked",
+      }),
+    });
+    expect(usdKpayRes.status).toBe(400);
+  });
 });

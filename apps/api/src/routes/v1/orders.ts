@@ -66,8 +66,8 @@ export function createOrdersRouter(deps: OrdersRouterDeps) {
     };
   };
 
-  router.get("/payment-methods", (c) => {
-    const data = deps.orderService.getPaymentMethods();
+  router.get("/payment-methods", async (c) => {
+    const data = await deps.orderService.getPaymentMethods();
     const body: ApiSuccessResponse<PaymentAccountInfo[]> = {
       ok: true,
       data,

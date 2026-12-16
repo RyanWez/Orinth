@@ -152,6 +152,28 @@ export interface UpdateOrderPatch {
   completedAt?: Date | null;
 }
 
+export interface PaymentAccountRecord {
+  method: "KPAY" | "WAVEPAY";
+  accountName: string;
+  accountNumber: string;
+  qrImageUrl: string | null;
+  note: string | null;
+  isActive: boolean;
+  updatedBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface UpsertPaymentAccountInput {
+  method: "KPAY" | "WAVEPAY";
+  accountName: string;
+  accountNumber: string;
+  qrImageUrl?: string | null;
+  note?: string | null;
+  isActive: boolean;
+  updatedBy: string;
+}
+
 export interface PaginatedOrdersResult {
   items: OrderWithDetails[];
   total: number;
@@ -165,6 +187,9 @@ export interface OrderRepository {
   getOrderByIdOrNumber(idOrNumber: string): Promise<OrderWithDetails | null>;
   listUserOrders(userId: string, limit?: number): Promise<OrderWithDetails[]>;
   listAdminOrders(query: ListAdminOrdersQuery): Promise<PaginatedOrdersResult>;
+
+  listPaymentAccounts(): Promise<PaymentAccountRecord[]>;
+  upsertPaymentAccount(input: UpsertPaymentAccountInput): Promise<PaymentAccountRecord>;
 
   upsertPaymentSubmission(input: UpsertPaymentSubmissionInput): Promise<OrderWithDetails>;
   reviewPaymentSubmission(
@@ -693,5 +718,52 @@ export class DrizzleOrderRepository implements OrderRepository {
       throw new Error(`Order "${orderId}" not found after fulfillment update`);
     }
     return loaded;
+  }
+
+  async listPaymentAccounts(): Promise<PaymentAccountRecord[]> {
+    const rows = await this.db.select().from(schema.paymentAccount);
+    return rows.map((row) => ({
+      ...row,
+      method: row.method as "KPAY" | "WAVEPAY",
+    }));
+  }
+
+  async upsertPaymentAccount(input: UpsertPaymentAccountInput): Promise<PaymentAccountRecord> {
+    const now = new Date();
+    const [row] = await this.db
+      .insert(schema.paymentAccount)
+      .values({
+        method: input.method,
+        accountName: input.accountName,
+        accountNumber: input.accountNumber,
+        qrImageUrl: input.qrImageUrl ?? null,
+        note: input.note ?? null,
+        isActive: input.isActive,
+        updatedBy: input.updatedBy,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: schema.paymentAccount.method,
+        set: {
+          accountName: input.accountName,
+          accountNumber: input.accountNumber,
+          qrImageUrl: input.qrImageUrl ?? null,
+          note: input.note ?? null,
+          isActive: input.isActive,
+          updatedBy: input.updatedBy,
+          updatedAt: now,
+        },
+      })
+      .returning();
+
+    if (!row) {
+      throw new Error(`Payment account "${input.method}" not found after upsert`);
+    }
+
+    return {
+      ...row,
+      method: row.method as "KPAY" | "WAVEPAY",
+    };
   }
 }

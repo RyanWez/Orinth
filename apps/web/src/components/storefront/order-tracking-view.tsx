@@ -1,6 +1,13 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -73,6 +80,7 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null);
+  const [copiedTrackingLink, setCopiedTrackingLink] = useState(false);
   const [slipMethod, setSlipMethod] = useState<"KPAY" | "WAVEPAY" | null>(null);
   const [transactionRef, setTransactionRef] = useState("");
   const [senderName, setSenderName] = useState("");
@@ -84,6 +92,7 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
   const [submittingSlip, setSubmittingSlip] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const prefilledRejectedKeyRef = useRef<string | null>(null);
 
   const orderQuery = useQuery({
     queryKey: ["public-order", orderIdOrNumber, trackingToken ?? ""],
@@ -106,11 +115,32 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
   const source = orderQuery.data?.source ?? "preview";
   const paymentAccounts = paymentMethodsQuery.data?.data ?? [];
 
-  const activeSlipMethod: "KPAY" | "WAVEPAY" =
+  const availableMethodTabs: Array<"KPAY" | "WAVEPAY"> =
+    paymentAccounts.length > 0 ? paymentAccounts.map((acc) => acc.method) : ["KPAY", "WAVEPAY"];
+
+  const requestedMethod: "KPAY" | "WAVEPAY" =
     slipMethod ?? (order?.paymentMethod === "WAVEPAY" ? "WAVEPAY" : "KPAY");
+  const activeSlipMethod: "KPAY" | "WAVEPAY" = availableMethodTabs.includes(requestedMethod)
+    ? requestedMethod
+    : (availableMethodTabs[0] ?? "KPAY");
 
   const activeReceiver =
     paymentAccounts.find((acc) => acc.method === activeSlipMethod) ?? paymentAccounts[0];
+
+  useEffect(() => {
+    const sub = order?.paymentSubmission;
+    if (!sub || sub.status !== "REJECTED") return;
+    const key = `${sub.id}:${sub.updatedAt}`;
+    if (prefilledRejectedKeyRef.current === key) return;
+    prefilledRejectedKeyRef.current = key;
+    setSlipMethod(sub.paymentMethod);
+    setTransactionRef((prev) => prev || sub.transactionRef);
+    setSenderName((prev) => prev || sub.senderName);
+    setSenderPhone((prev) => prev || sub.senderPhone || "");
+    setNote((prev) => prev || sub.note || "");
+    setSlipImageUrl(null);
+    setFormSuccess(null);
+  }, [order?.paymentSubmission]);
 
   const handleCopyNumber = async (text: string) => {
     try {
@@ -119,6 +149,17 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
       setTimeout(() => setCopiedAccount(null), 1800);
     } catch {
       // Ignore clipboard failures in restricted environments
+    }
+  };
+
+  const handleCopyTrackingLink = async () => {
+    if (typeof window === "undefined") return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedTrackingLink(true);
+      setTimeout(() => setCopiedTrackingLink(false), 1800);
+    } catch {
+      // Ignore clipboard failures
     }
   };
 
@@ -223,6 +264,16 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
                 Preview Mode
               </span>
             )}
+            <Button
+              id="order-copy-link-btn"
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleCopyTrackingLink()}
+            >
+              {copiedTrackingLink ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              {copiedTrackingLink ? "Link Copied" : "Copy Link"}
+            </Button>
             <Button
               id="order-refresh-btn"
               type="button"
@@ -400,7 +451,7 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
                       {/* Receiver Account Selector */}
                       <div className="space-y-2">
                         <div className="border-border bg-secondary inline-flex rounded-full border p-0.5">
-                          {(["KPAY", "WAVEPAY"] as const).map((method) => (
+                          {availableMethodTabs.map((method) => (
                             <button
                               key={method}
                               id={`slip-method-tab-${method.toLowerCase()}`}
@@ -419,40 +470,88 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
                         </div>
 
                         {activeReceiver && (
-                          <div className="border-border bg-secondary/70 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5">
-                            <div>
-                              <span className="text-muted-foreground block text-[11px] font-semibold uppercase">
-                                {activeReceiver.method === "KPAY"
-                                  ? "KBZPay Receiver"
-                                  : "WavePay Receiver"}
-                              </span>
-                              <p className="text-foreground text-sm font-bold">
-                                {activeReceiver.accountName}
-                              </p>
-                              <p className="text-primary font-mono text-base font-extrabold">
-                                {activeReceiver.accountNumber}
-                              </p>
+                          <div className="border-border bg-secondary/70 flex flex-col gap-3.5 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-center gap-3.5">
+                              {activeReceiver.qrImageUrl && (
+                                <a
+                                  href={activeReceiver.qrImageUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Open payment QR code"
+                                  className="border-border bg-card relative size-20 shrink-0 overflow-hidden rounded-lg border"
+                                >
+                                  <Image
+                                    src={activeReceiver.qrImageUrl}
+                                    alt={`${activeReceiver.method} payment QR code`}
+                                    fill
+                                    unoptimized
+                                    className="object-contain p-1"
+                                  />
+                                </a>
+                              )}
+                              <div>
+                                <span className="text-muted-foreground block text-[11px] font-semibold uppercase">
+                                  {activeReceiver.method === "KPAY"
+                                    ? "KBZPay Receiver"
+                                    : "WavePay Receiver"}
+                                </span>
+                                <p className="text-foreground text-sm font-bold">
+                                  {activeReceiver.accountName}
+                                </p>
+                                <p className="text-primary font-mono text-base font-extrabold">
+                                  {activeReceiver.accountNumber}
+                                </p>
+                                {activeReceiver.note && (
+                                  <p className="text-muted-foreground mt-0.5 text-[11px]">
+                                    {activeReceiver.note}
+                                  </p>
+                                )}
+                              </div>
                             </div>
 
-                            <Button
-                              id="copy-receiver-number-btn"
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => void handleCopyNumber(activeReceiver.accountNumber)}
-                            >
-                              {copiedAccount === activeReceiver.accountNumber ? (
-                                <>
-                                  <Check className="size-3.5" />
-                                  Copied
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="size-3.5" />
-                                  Copy Number
-                                </>
-                              )}
-                            </Button>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                id="copy-receiver-number-btn"
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void handleCopyNumber(activeReceiver.accountNumber)}
+                              >
+                                {copiedAccount === activeReceiver.accountNumber ? (
+                                  <>
+                                    <Check className="size-3.5" />
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="size-3.5" />
+                                    Copy Number
+                                  </>
+                                )}
+                              </Button>
+
+                              <Button
+                                id="copy-transfer-amount-btn"
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  void handleCopyNumber(String(order.totalPrice.amountMinor))
+                                }
+                              >
+                                {copiedAccount === String(order.totalPrice.amountMinor) ? (
+                                  <>
+                                    <Check className="size-3.5" />
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="size-3.5" />
+                                    Copy Amount
+                                  </>
+                                )}
+                              </Button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -673,6 +772,53 @@ export function OrderTrackingView({ orderIdOrNumber, trackingToken }: OrderTrack
                           </span>
                         </p>
                       </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {(order.status === "PAID" || order.status === "PROCESSING") && (
+                  <Card id="order-fulfillment-progress-card">
+                    <CardHeader>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <CardTitle className="flex items-center gap-2 text-lg">
+                          <RefreshCw className="text-primary size-5 animate-spin" />
+                          Payment Verified — Delivering Top-Up
+                        </CardTitle>
+                        <Badge className="bg-accent text-accent-foreground border-transparent font-mono text-[11px]">
+                          {order.fulfillment?.status ?? "QUEUED"}
+                        </Badge>
+                      </div>
+                      <CardDescription>
+                        Your transfer has been approved. Our automated fulfillment worker is
+                        delivering your package to the target game account now.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-xs">
+                      <div className="border-border bg-secondary/60 space-y-2 rounded-xl border p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Order Status</span>
+                          <span className="font-mono font-bold">{order.status}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">Fulfillment Stage</span>
+                          <span className="font-mono font-bold">
+                            {order.fulfillment?.status === "SUBMITTED"
+                              ? "Submitted to Supplier · Confirming"
+                              : "Queued for Immediate Delivery"}
+                          </span>
+                        </div>
+                        {order.fulfillment?.submittedAt && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">Dispatched At</span>
+                            <span className="font-mono">
+                              {new Date(order.fulfillment.submittedAt).toLocaleTimeString()}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-muted-foreground text-[11px]">
+                        This page refreshes automatically every 5 seconds until delivery completes.
+                      </p>
                     </CardContent>
                   </Card>
                 )}

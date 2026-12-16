@@ -11,12 +11,14 @@ import type {
   ListAdminProductsQuery,
   MediaUploadResponseDto,
   PaginatedResponse,
+  PaymentAccountInfo,
   ReviewPaymentSubmissionBody,
   SupplierSummaryDto,
   SupplierSyncRunDto,
   TriggerSupplierSyncBody,
   UpdateAdminOfferBody,
   UpdateAdminProductBody,
+  UpdatePaymentAccountBody,
   UpsertExchangeRateBody,
   WalletSummaryDto,
 } from "@orinth/types";
@@ -315,6 +317,20 @@ export async function retryAdminOrderFulfillment(orderId: string): Promise<Admin
 export async function adjustAdminWallet(body: AdjustWalletBody): Promise<WalletSummaryDto> {
   return requestJson<WalletSummaryDto>("/api/v1/admin/wallet/adjust", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchAdminPaymentAccounts(): Promise<PaymentAccountInfo[]> {
+  return requestJson<PaymentAccountInfo[]>("/api/v1/admin/payment-accounts");
+}
+
+export async function upsertAdminPaymentAccount(
+  body: UpdatePaymentAccountBody,
+): Promise<PaymentAccountInfo> {
+  return requestJson<PaymentAccountInfo>("/api/v1/admin/payment-accounts", {
+    method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

@@ -5,9 +5,11 @@ import {
   AdjustWalletBodySchema,
   ListAdminOrdersQuerySchema,
   ReviewPaymentSubmissionBodySchema,
+  UpdatePaymentAccountBodySchema,
   type AdminOrderDto,
   type ApiSuccessResponse,
   type PaginatedResponse,
+  type PaymentAccountInfo,
   type WalletSummaryDto,
 } from "@orinth/types";
 import { zValidate } from "../../../lib/validate";
@@ -29,6 +31,7 @@ export function createAdminOrdersRouter(deps: AdminOrdersRouterDeps) {
   const requireAdminStaff = requireRoles(deps.sessionResolver, ["ADMIN", "STAFF"]);
   router.use("/orders", requireAdminStaff);
   router.use("/orders/*", requireAdminStaff);
+  router.use("/payment-accounts", requireAdminStaff);
   router.use("/wallet/*", requireAdminStaff);
 
   router.get("/orders", zValidate("query", ListAdminOrdersQuerySchema), async (c) => {
@@ -84,6 +87,26 @@ export function createAdminOrdersRouter(deps: AdminOrdersRouterDeps) {
     const authUser = c.get("authUser");
     const data = await deps.walletService.adminAdjustBalance(payload, authUser.id);
     const body: ApiSuccessResponse<WalletSummaryDto> = {
+      ok: true,
+      data,
+    };
+    return c.json(body, 200);
+  });
+
+  router.get("/payment-accounts", async (c) => {
+    const data = await deps.orderService.listAdminPaymentAccounts();
+    const body: ApiSuccessResponse<PaymentAccountInfo[]> = {
+      ok: true,
+      data,
+    };
+    return c.json(body, 200);
+  });
+
+  router.put("/payment-accounts", zValidate("json", UpdatePaymentAccountBodySchema), async (c) => {
+    const payload = c.req.valid("json");
+    const authUser = c.get("authUser");
+    const data = await deps.orderService.updatePaymentAccount(payload, authUser.id);
+    const body: ApiSuccessResponse<PaymentAccountInfo> = {
       ok: true,
       data,
     };

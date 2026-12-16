@@ -316,4 +316,57 @@ describe("OrderService", () => {
     const summary = await walletService.getWalletSummary("cust_wallet_1", "MMK");
     expect(summary.account.balanceMinor).toBe(11_500);
   });
+
+  it("enforces MMK settlement for KPay/WavePay and respects admin payment account overrides", async () => {
+    const { orderService, offerId } = await setupOrderTestContext();
+
+    // Non-MMK currency is rejected for KPay
+    await expect(
+      orderService.createOrder({
+        offerId,
+        quantity: 1,
+        currency: "USD",
+        paymentMethod: "KPAY",
+        targetAccount: { player_id: "12345678", zone_id: "3005" },
+        channel: "WEB",
+        idempotencyKey: "kpay-usd-rejected",
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    // Deactivating WAVEPAY hides it from public methods and blocks new WAVEPAY orders
+    const updatedWave = await orderService.updatePaymentAccount(
+      {
+        method: "WAVEPAY",
+        accountName: "Orinth Wave",
+        accountNumber: "09-888-777-666",
+        qrImageUrl: "http://localhost:4000/media/custom/wave-qr.png",
+        note: "Use reference number only",
+        isActive: false,
+      },
+      "admin_1",
+    );
+    expect(updatedWave.accountNumber).toBe("09-888-777-666");
+    expect(updatedWave.isActive).toBe(false);
+
+    const activePublic = await orderService.getPaymentMethods();
+    expect(activePublic.map((m) => m.method)).toEqual(["KPAY"]);
+
+    const allAdmin = await orderService.listAdminPaymentAccounts();
+    expect(allAdmin).toHaveLength(2);
+    expect(allAdmin.find((m) => m.method === "WAVEPAY")?.qrImageUrl).toBe(
+      "http://localhost:4000/media/custom/wave-qr.png",
+    );
+
+    await expect(
+      orderService.createOrder({
+        offerId,
+        quantity: 1,
+        currency: "MMK",
+        paymentMethod: "WAVEPAY",
+        targetAccount: { player_id: "12345678", zone_id: "3005" },
+        channel: "WEB",
+        idempotencyKey: "wavepay-disabled-rejected",
+      }),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
 });
